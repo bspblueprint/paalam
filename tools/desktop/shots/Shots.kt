@@ -28,7 +28,7 @@ private fun shot(out: File, name: String, dark: Boolean, tab: Tab, job: JobState
     val scene = ImageComposeScene(1080, 2280, Density(2.75f)) {
         PaalamTheme(dark) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                AppScaffold(tab, {}, job, {}, null, {}, content)
+                AppScaffold(tab, {}, job, {}, null, {}, content = content)
             }
         }
     }

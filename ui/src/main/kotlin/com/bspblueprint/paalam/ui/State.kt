@@ -8,7 +8,10 @@ import com.bspblueprint.paalam.core.Sort
 enum class Tab { FILES, FTP, SHARE, SETTINGS }
 
 /** A long job (copy, move, download) shown with a bar and a stop button. */
-data class JobState(val title: String, val name: String = "", val done: Long = 0, val total: Long = 0)
+data class JobState(val title: String, val name: String = "", val done: Long = 0, val total: Long = 0, /** A job measured in percent instead of bytes. */ val percent: Int? = null)
+
+/** What the person is asked before a video is made smaller. */
+data class ShrinkAsk(val title: String, val lines: List<Pair<String, String>>, val note: String, /** False when there is nothing to do. */ val canStart: Boolean, /** True while the videos are still being read. */ val reading: Boolean = false)
 
 data class Crumb(val label: String, val path: String)
 
@@ -59,6 +62,8 @@ interface BrowserActions {
     fun upload() {}
     fun sendPicked() {}
     fun pickFolder() {}
+    fun openWith(e: Entry) {}
+    fun shrink(items: List<Entry>) {}
 }
 
 data class Volume(val name: String, val path: String, val total: Long, val free: Long)

@@ -29,13 +29,24 @@ import com.bspblueprint.paalam.core.formatSize
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-fun AppScaffold(tab: Tab, onTab: (Tab) -> Unit, job: JobState?, onCancelJob: () -> Unit, message: String?, onDismissMessage: () -> Unit, content: @Composable (Modifier) -> Unit) {
+fun AppScaffold(
+    tab: Tab,
+    onTab: (Tab) -> Unit,
+    job: JobState?,
+    onCancelJob: () -> Unit,
+    message: String?,
+    onDismissMessage: () -> Unit,
+    shrinking: JobState? = null,
+    onStopShrinking: () -> Unit = {},
+    content: @Composable (Modifier) -> Unit,
+) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             Column {
                 if (message != null) Message(message, onDismissMessage)
                 if (job != null) Job(job, onCancelJob)
+                if (shrinking != null) Job(shrinking, onStopShrinking)
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceVariant) {
                     listOf(
                         Triple(Tab.FILES, "Files", Icons.Rounded.Folder),
@@ -60,12 +71,17 @@ private fun Job(job: JobState, onCancel: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(job.title, style = MaterialTheme.typography.titleSmall)
-                    val amount = if (job.total > 0) "${formatSize(job.done)} of ${formatSize(job.total)}" else job.name
-                    Text(if (job.total > 0 && job.name.isNotEmpty()) "$amount · ${job.name}" else amount, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val amount = when {
+                        job.percent != null -> "${job.percent}%"
+                        job.total > 0 -> "${formatSize(job.done)} of ${formatSize(job.total)}"
+                        else -> job.name
+                    }
+                    Text(if ((job.total > 0 || job.percent != null) && job.name.isNotEmpty()) "$amount · ${job.name}" else amount, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 TextButton(onClick = onCancel) { Text("Stop") }
             }
-            Bar(if (job.total > 0) job.done.toFloat() / job.total else 0f, Modifier.padding(end = 8.dp))
+            val fraction = job.percent?.let { it / 100f } ?: if (job.total > 0) job.done.toFloat() / job.total else 0f
+            Bar(fraction, Modifier.padding(end = 8.dp))
         }
     }
 }
