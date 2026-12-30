@@ -2,6 +2,7 @@ package com.bspblueprint.paalam.core
 
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -42,6 +43,12 @@ class DlnaServer(
         private set
 
     val baseUrl: String get() = "http://${lan.host}:$port"
+
+    /**
+     * Everything shared, as one playlist. A TV that can't find the phone by itself
+     * (some never can) opens this address instead.
+     */
+    val playlistUrl: String get() = "$baseUrl/tv.m3u"
 
     fun start() {
         val s = ServerSocket()
@@ -168,6 +175,7 @@ class DlnaServer(
             r.method == "POST" && r.path == "/control/cds" -> contentDirectory(r, out)
             r.method == "POST" && r.path == "/control/cms" -> connectionManager(r, out)
             r.method != "GET" && !head -> send(out, 405, "Method Not Allowed")
+            r.path == "/tv.m3u" -> send(out, 200, "OK", "audio/x-mpegurl; charset=utf-8", playlist(), head = head)
             r.path == "/device.xml" -> send(out, 200, "OK", xml, deviceXml(), head = head)
             r.path == "/cds.xml" -> send(out, 200, "OK", xml, CDS_XML, head = head)
             r.path == "/cms.xml" -> send(out, 200, "OK", xml, CMS_XML, head = head)
@@ -175,6 +183,27 @@ class DlnaServer(
             else -> send(out, 404, "Not Found")
         }
     }
+
+    private fun playlist(): String = buildString {
+        append("#EXTM3U\n")
+        var left = PLAYLIST_LIMIT
+        fun add(folder: String, prefix: String, depth: Int) {
+            for (n in library.children(folder)) {
+                if (left == 0) return
+                val file = n.file ?: continue
+                if (n.isFolder) {
+                    if (depth < 8) add(n.id, "$prefix${n.title} / ", depth + 1)
+                } else {
+                    val title = "$prefix${n.title}".map { if (it < ' ') ' ' else it }.joinToString("")
+                    append("#EXTINF:-1,$title\n${mediaUrl(n, file)}\n")
+                    left--
+                }
+            }
+        }
+        add("0", "", 0)
+    }
+
+    private fun mediaUrl(n: MediaNode, file: File) = "$baseUrl/media/${n.id}.${extensionOf(file.name).filter { it.isLetterOrDigit() }}"
 
     private fun media(r: Request, out: OutputStream) {
         val id = r.path.removePrefix("/media/").substringBefore('.')
@@ -292,7 +321,7 @@ class DlnaServer(
         }.orEmpty()
         return "<item id=\"${n.id}\" parentID=\"${n.parentId}\" restricted=\"1\"><dc:title>$title</dc:title><upnp:class>$cls</upnp:class>" +
             "<res protocolInfo=\"http-get:*:${mimeOf(file.name)}:DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=$DLNA_FLAGS\" size=\"${file.length()}\">" +
-            "$baseUrl/media/${n.id}.${extensionOf(file.name).filter { it.isLetterOrDigit() }}</res>$subtitle</item>"
+            "${mediaUrl(n, file)}</res>$subtitle</item>"
     }
 
     private fun soap(out: OutputStream, service: String, action: String, inner: String) {
@@ -328,6 +357,9 @@ class DlnaServer(
         "<service><serviceType>$type</serviceType><serviceId>urn:upnp-org:serviceId:$id</serviceId><SCPDURL>/$short.xml</SCPDURL><controlURL>/control/$short</controlURL><eventSubURL>/event/$short</eventSubURL></service>"
 
     private companion object {
+        /** More than anyone scrolls through with a TV remote, and it keeps the answer small. */
+        const val PLAYLIST_LIMIT = 2000
+
         fun scpd(actions: Map<String, List<Pair<String, String>>>, variables: Map<String, String>): String = buildString {
             append("<?xml version=\"1.0\" encoding=\"utf-8\"?><scpd xmlns=\"urn:schemas-upnp-org:service-1-0\"><specVersion><major>1</major><minor>0</minor></specVersion><actionList>")
             actions.forEach { (name, args) ->
