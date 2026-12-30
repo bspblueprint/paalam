@@ -7,6 +7,7 @@ import com.bspblueprint.paalam.core.Entry
 import com.bspblueprint.paalam.core.FileOps
 import com.bspblueprint.paalam.core.Kind
 import com.bspblueprint.paalam.core.Sort
+import com.bspblueprint.paalam.media.Pictures
 import com.bspblueprint.paalam.media.Player
 import com.bspblueprint.paalam.core.sortedFor
 import com.bspblueprint.paalam.ui.BrowserActions
@@ -126,14 +127,15 @@ class LocalBrowser(private val model: AppModel) : BrowserActions {
         if (e.isFolder) {
             go(Place.Folder(e.path))
         } else if (pick == null) {
-            if (e.kind == Kind.VIDEO) play(e) else openWith(e)
+            if (e.kind == Kind.VIDEO || e.kind == Kind.IMAGE) openHere(e) else openWith(e)
         }
     }
 
-    /** Plays the video here. Next and previous step through the other videos in the same list. */
-    private fun play(e: Entry) {
-        val videos = state?.entries.orEmpty().filter { it.kind == Kind.VIDEO }.map { it.path }
-        if (!Player.open(model.app, videos, e.path)) openWith(e)
+    /** Plays the video or shows the picture here. Next and previous step through the others of its kind in the same list. */
+    private fun openHere(e: Entry) {
+        val same = state?.entries.orEmpty().filter { it.kind == e.kind }.map { it.path }
+        val opened = if (e.kind == Kind.VIDEO) Player.open(model.app, same, e.path) else Pictures.open(model.app, same, e.path)
+        if (!opened) openWith(e)
     }
 
     override fun openWith(e: Entry) {
