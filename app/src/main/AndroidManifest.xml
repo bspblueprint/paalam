@@ -56,6 +56,12 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:theme="@style/Theme.Paalam.Player" />
 
+        <activity
+            android:name=".media.PictureActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:theme="@style/Theme.Paalam.Player" />
+
         <service
             android:name=".media.ShrinkService"
             android:exported="false"

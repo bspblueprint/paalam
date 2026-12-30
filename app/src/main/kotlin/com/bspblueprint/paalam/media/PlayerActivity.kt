@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.pm.ActivityInfo
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.util.TypedValue
@@ -25,16 +26,20 @@ import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.bspblueprint.paalam.Phone
+import com.bspblueprint.paalam.core.TapZone
 import java.io.File
 
 /**
  * Plays videos from the phone: play and pause, 10 seconds back and forward, next and previous, speed, and subtitles
- * from an .srt file with the same name. The screen turns to suit the shape of the video.
+ * from an .srt file with the same name. The screen turns to suit the shape of the video. Touch on the picture skips
+ * and sets volume and brightness, as [PlayerGestures] describes.
  */
 class PlayerActivity : Activity() {
     private var player: ExoPlayer? = null
     private lateinit var view: PlayerView
     private lateinit var title: TextView
+    private lateinit var said: TextView
+    private val unsay = Runnable { said.visibility = View.GONE }
     private var paths: List<String> = emptyList()
     private var index = 0
     private var position = 0L
@@ -64,11 +69,51 @@ class PlayerActivity : Activity() {
             val pad = (16 * resources.displayMetrics.density).toInt()
             setPadding(pad, pad * 2, pad, pad)
         }
+        said = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            val pad = (12 * resources.displayMetrics.density).toInt()
+            setPadding(pad * 2, pad, pad * 2, pad)
+            background = GradientDrawable().apply {
+                setColor(0xB0000000.toInt())
+                cornerRadius = pad * 2f
+            }
+            visibility = View.GONE
+        }
+        view.setOnTouchListener(
+            PlayerGestures(
+                this,
+                skip = { forward -> player?.let { if (forward) it.seekForward() else it.seekBack() } },
+                toggleControls = { if (view.isControllerFullyVisible) view.hideController() else view.showController() },
+                controlsHeight = { if (view.isControllerFullyVisible) (112 * resources.displayMetrics.density).toInt() else 0 },
+                say = ::say,
+            ),
+        )
         setContentView(FrameLayout(this).apply {
             addView(view)
             addView(title, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+            addView(said, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         })
         hideBars()
+    }
+
+    /** A short note about what a touch just did, on the side it was made. */
+    private fun say(words: String, side: TapZone) {
+        said.text = words
+        val along = when (side) {
+            TapZone.BACK -> Gravity.START
+            TapZone.MIDDLE -> Gravity.CENTER_HORIZONTAL
+            TapZone.FORWARD -> Gravity.END
+        }
+        said.layoutParams = (said.layoutParams as FrameLayout.LayoutParams).apply {
+            // In the middle it sits higher, clear of the play button.
+            gravity = along or if (side == TapZone.MIDDLE) Gravity.TOP else Gravity.CENTER_VERTICAL
+            val space = (32 * resources.displayMetrics.density).toInt()
+            setMargins(space, space * 3, space, 0)
+        }
+        said.visibility = View.VISIBLE
+        said.removeCallbacks(unsay)
+        said.postDelayed(unsay, 900)
     }
 
     override fun onStart() {

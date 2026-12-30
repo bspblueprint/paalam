@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""Tries the player's touch controls and the picture viewer in the installed (shrunk) app on a test phone."""
+import hashlib
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+API = sys.argv[1] if len(sys.argv) > 1 else "x"
+APP = "com.bspblueprint.paalam"
+FOLDER = "/sdcard/AViewCheck"
+
+
+def run(*args, timeout=120):
+    return subprocess.run(list(args), capture_output=True, text=True, errors="replace", timeout=timeout).stdout
+
+
+def adb(*args):
+    return run("adb", *args)
+
+
+def screen():
+    for _ in range(8):
+        adb("shell", "rm", "-f", "/sdcard/ui.xml")
+        adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
+        xml = adb("exec-out", "cat", "/sdcard/ui.xml")
+        if xml.startswith("<?xml"):
+            return list(ET.fromstring(xml).iter("node"))
+        time.sleep(1)
+    fail("can't read the screen")
+
+
+def picture(name):
+    with open(name, "wb") as out:
+        subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=out, timeout=60)
+    with open(name, "rb") as f:
+        return hashlib.md5(f.read()).hexdigest()
+
+
+def front():
+    return "".join(line for line in adb("shell", "dumpsys", "activity", "activities").splitlines() if "ResumedActivity" in line)
+
+
+def fail(why):
+    print("FAILED:", why)
+    picture("view-failed-%s.png" % API)
+    print("in front:", front())
+    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
+    print("on screen:", re.findall(r'(?:text|content-desc)="([^"]+)"', adb("exec-out", "cat", "/sdcard/ui.xml")))
+    print(adb("logcat", "-d", "-s", "AndroidRuntime")[-4000:])
+    raise SystemExit(1)
+
+
+def bounds(node):
+    return list(map(int, re.findall(r"\d+", node.get("bounds"))))
+
+
+def find(test, what, scrolls=4):
+    for _ in range(scrolls + 1):
+        for node in screen():
+            if test(node):
+                return node
+        adb("shell", "input", "swipe", "500", "1500", "500", "900", "400")
+        time.sleep(1)
+    fail("not on screen: " + what)
+
+
+def tap_on(test, what):
+    x1, y1, x2, y2 = bounds(find(test, what))
+    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+    time.sleep(2)
+
+
+def text(t):
+    return lambda n: n.get("text") == t
+
+
+def size():
+    """The screen as it is turned now."""
+    x1, y1, x2, y2 = bounds(screen()[0])
+    return x2, y2
+
+
+def tap(x, y, wait=1.5):
+    adb("shell", "input", "tap", str(int(x)), str(int(y)))
+    time.sleep(wait)
+
+
+def swipe(x1, y1, x2, y2, ms=500):
+    adb("shell", "input", "swipe", str(int(x1)), str(int(y1)), str(int(x2)), str(int(y2)), str(ms))
+    time.sleep(1.5)
+
+
+def position():
+    words = find(lambda n: n.get("resource-id") == APP + ":id/exo_position", "the time in the video", scrolls=0).get("text")
+    seconds = 0
+    for part in words.split(":"):
+        seconds = seconds * 60 + int(part)
+    return seconds
+
+
+def volume():
+    out = adb("shell", "cmd", "media_session", "volume", "--stream", "3", "--get")
+    found = re.search(r"volume is (\d+) in range", out)
+    if not found:
+        fail("can't read the volume: " + out)
+    return int(found.group(1))
+
+
+def brightness():
+    """The brightness the player's own window asks for, or None."""
+    for block in re.split(r"\n\s*Window #\d+ ", adb("shell", "dumpsys", "window", "windows")):
+        if "PlayerActivity" in block.split("\n")[0]:
+            found = re.search(r"sbrt=([\d.]+)", block)
+            return float(found.group(1)) if found else None
+    fail("the player's window isn't listed")
+
+
+def check(ok, why):
+    if not ok:
+        fail(why)
+
+
+def open_folder():
+    adb("shell", "am", "force-stop", APP)
+    adb("shell", "am", "start", "-W", "-n", APP + "/.MainActivity")
+    time.sleep(4)
+    tap_on(text("Internal storage"), "Internal storage")
+    tap_on(text("AViewCheck"), "the test folder")
+
+
+# A two minute video, a photo, a drawing and a moving picture.
+def make(*args):
+    run("ffmpeg", "-y", "-v", "error", *args, timeout=300)
+
+
+make("-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25", "-f", "lavfi", "-i", "sine=frequency=330", "-t", "120",
+     "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", "clip.mp4")
+make("-f", "lavfi", "-i", "testsrc2=size=6000x4000", "-frames:v", "1", "a.jpg")
+make("-f", "lavfi", "-i", "smptebars=size=800x1200", "-frames:v", "1", "b.png")
+make("-f", "lavfi", "-i", "testsrc=size=480x320:rate=5", "-t", "2", "-loop", "0", "c.gif")
+
+adb("shell", "rm", "-rf", FOLDER)
+adb("shell", "mkdir", "-p", FOLDER)
+for name in ("clip.mp4", "a.jpg", "b.png", "c.gif"):
+    adb("push", name, FOLDER + "/" + name)
+adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
+adb("shell", "settings", "put", "system", "screen_brightness", "60")
+adb("logcat", "-c")
+
+open_folder()
+tap_on(text("clip.mp4"), "the video")
+time.sleep(4)
+check("PlayerActivity" in front(), "the player didn't open: " + front())
+w, h = size()
+# middle tap shows the controls, the next one lands on the pause button in the middle of them
+adb("shell", "input tap %d %d; sleep 1; input tap %d %d" % (w // 2, h // 2, w // 2, h // 2))
+time.sleep(3)
+find(lambda n: n.get("content-desc") == "Play", "the play button after pausing", scrolls=0)
+start = position()
+right, left, row = w * 0.85, w * 0.15, h * 0.4
+tap(right, row, 0.1)
+picture("view-skip-%s.png" % API)
+time.sleep(1.5)
+check(abs(position() - (start + 10)) <= 1, "one tap on the right: %d to %d seconds" % (start, position()))
+tap(right, row, 0)
+tap(right, row)
+check(abs(position() - (start + 30)) <= 1, "two more taps on the right: %d to %d seconds" % (start, position()))
+tap(left, row)
+check(abs(position() - (start + 20)) <= 1, "a tap on the left: %d to %d seconds" % (start, position()))
+print("taps skip 10 seconds each way")
+
+held = position()
+adb("shell", "cmd", "media_session", "volume", "--stream", "3", "--set", "5")
+swipe(right, h * 0.7, right, h * 0.3)
+louder = volume()
+picture("view-volume-%s.png" % API)
+check(louder > 5, "swiping up on the right left the volume at %d" % louder)
+swipe(right, h * 0.3, right, h * 0.7)
+check(volume() < louder, "swiping down on the right left the volume at %d" % volume())
+print("swipes on the right set the volume: 5 to %d to %d" % (louder, volume()))
+
+heard = volume()
+swipe(left, h * 0.7, left, h * 0.3)
+bright = brightness()
+picture("view-brightness-%s.png" % API)
+check(bright is not None, "swiping up on the left didn't set the brightness")
+swipe(left, h * 0.3, left, h * 0.7)
+dim = brightness()
+check(dim is not None and dim < bright, "swiping down on the left: brightness %s to %s" % (bright, dim))
+check(volume() == heard, "a swipe on the left changed the volume")
+check(position() == held, "swiping moved the video: %d to %d" % (held, position()))
+print("swipes on the left set the brightness: %.2f then %.2f" % (bright, dim))
+
+for _ in range(2):
+    if "PlayerActivity" in front():
+        adb("shell", "input", "keyevent", "BACK")
+        time.sleep(2)
+check("PlayerActivity" not in front(), "Back didn't close the player")
+
+
+def shows(words):
+    find(lambda n: n.get("text", "").startswith(words), words, scrolls=0)
+
+
+open_folder()
+tap_on(text("a.jpg"), "the photo")
+check("PictureActivity" in front(), "the picture didn't open in Paalam: " + front())
+w, h = size()
+shows("a.jpg  ·  1 of 3")
+picture("view-photo-%s.png" % API)
+swipe(w * 0.85, h / 2, w * 0.15, h / 2, 250)
+shows("b.png  ·  2 of 3")
+picture("view-drawing-%s.png" % API)
+swipe(w * 0.85, h / 2, w * 0.15, h / 2, 250)
+shows("c.gif  ·  3 of 3")
+first = picture("view-moving-%s.png" % API)
+time.sleep(0.7)
+second = picture("view-moving-later-%s.png" % API)
+check(first != second, "the moving picture didn't move")
+swipe(w * 0.85, h / 2, w * 0.15, h / 2, 250)
+shows("c.gif  ·  3 of 3")
+swipe(w * 0.15, h / 2, w * 0.85, h / 2, 250)
+shows("b.png  ·  2 of 3")
+tap(w / 2, h / 2)
+check(not any(n.get("text", "").startswith("b.png") for n in screen()), "a tap didn't hide the words")
+tap(w / 2, h / 2)
+shows("b.png  ·  2 of 3")
+adb("shell", "input", "keyevent", "BACK")
+time.sleep(2)
+check("PictureActivity" not in front(), "Back didn't close the picture")
+check("FATAL EXCEPTION" not in adb("logcat", "-d", "-s", "AndroidRuntime"), "the app crashed")
+print("pictures open in Paalam and swipe one to the next")
