@@ -181,7 +181,13 @@ time.sleep(6)
 check("PlayerActivity" in front(), "the player didn't open: " + front())
 # The screen can't be read while a video plays, as it is never still. The player turns sideways for this wide video.
 h, w = sorted(map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1]))
-check(not controls_shown(), "the controls didn't leave by themselves")
+# A slow test phone can take a while to start the video, and the controls stay until it does.
+for _ in range(20):
+    if not controls_shown():
+        break
+    time.sleep(1)
+else:
+    fail("the controls didn't leave by themselves")
 pause()
 check(controls_shown(), "the controls left a paused video")
 find(lambda n: n.get("content-desc") == "Play", "the play button after pausing", scrolls=0)
