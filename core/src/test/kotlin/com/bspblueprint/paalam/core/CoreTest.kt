@@ -269,6 +269,23 @@ class DlnaTest {
         }
     }
 
+    @Test fun playlistListsEverySharedVideoWithAnAddressThatPlays() {
+        val movies = start()
+        try {
+            val answer = get("/tv.m3u")
+            assertEquals(200, answer.first)
+            assertTrue(answer.third.contentType.startsWith("audio/x-mpegurl"))
+            val lines = answer.second.decodeToString().trim().lines()
+            assertEquals("#EXTM3U", lines.first())
+            assertEquals(listOf("#EXTINF:-1,Movies / Series / ep1.mkv", "#EXTINF:-1,Movies / trip.mp4"), lines.filter { it.startsWith("#EXTINF") })
+            val trip = lines.last()
+            assertTrue(trip, trip.startsWith(server.baseUrl + "/media/") && trip.endsWith(".mp4"))
+            assertArrayEquals(File(movies, "trip.mp4").readBytes(), get(trip.removePrefix(server.baseUrl)).second)
+        } finally {
+            server.stop()
+        }
+    }
+
     @Test fun refusesOtherNetworksAndOtherHostNames() {
         val home = LanAddress(InetAddress.getByName("192.168.1.20") as Inet4Address, 24, "wlan0")
         assertTrue(home.isLocal(InetAddress.getByName("192.168.1.99")))

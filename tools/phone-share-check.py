@@ -108,6 +108,10 @@ listing = talk(
 if "Movies" not in listing:
     fail("DLNA listed no folder: " + listing[:300])
 print("DLNA answered and listed Movies")
+playlist = talk(address, 8895, "GET /tv.m3u HTTP/1.1", "Host: %s:8895" % address, "")
+if "#EXTM3U" not in playlist or "clip.mp4" not in playlist:
+    fail("no TV playlist: " + playlist[:300])
+print("TV playlist lists the video")
 
 tap(switch_beside("Access from a PC"))
 time.sleep(3)

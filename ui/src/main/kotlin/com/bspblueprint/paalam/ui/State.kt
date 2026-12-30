@@ -100,6 +100,10 @@ data class ShareState(
     /** The phone's Wi-Fi address, or null when it isn't on a local network. */
     val address: String? = null,
     val dlnaOn: Boolean = false,
+    /** For a TV that can't find the phone by itself; null while TV sharing is off. */
+    val playlistUrl: String? = null,
+    /** A VPN is on, which can stop other devices from reaching the phone. */
+    val vpn: Boolean = false,
     val folders: List<TvFolder> = emptyList(),
     val photos: Boolean = false,
     val ftpOn: Boolean = false,

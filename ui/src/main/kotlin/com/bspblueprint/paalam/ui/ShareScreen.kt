@@ -60,6 +60,9 @@ fun ShareScreen(state: ShareState, actions: ShareActions, modifier: Modifier = M
         } else {
             Text("This phone on Wi-Fi: ${state.address}", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (state.vpn) {
+            Text("A VPN is on. If the TV or PC can't reach this phone, turn the VPN off.", color = MaterialTheme.colorScheme.error)
+        }
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
         Panel {
@@ -67,6 +70,10 @@ fun ShareScreen(state: ShareState, actions: ShareActions, modifier: Modifier = M
                 Head(Icons.Rounded.Tv, "Play on TV", if (state.dlnaOn) "On · DLNA" else "Off", state.dlnaOn, state.address != null || state.dlnaOn, actions::dlna)
                 if (state.dlnaOn) {
                     Text("On the Fire Stick, open VLC, then Browse, Local Network, and pick this phone.")
+                    state.playlistUrl?.let {
+                        Text("Not in the list? In VLC on the TV, open Streams and type this address:", style = MaterialTheme.typography.bodyMedium)
+                        Text(it, style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace)
+                    }
                 }
                 Text("Folders the TV can see", style = MaterialTheme.typography.labelLarge)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

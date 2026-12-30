@@ -11,6 +11,10 @@ A file manager for Android with an FTP client, an FTP server and a DLNA media se
 | Share | **Play on TV** (DLNA, for VLC on a Fire Stick) and **Access from a PC** (FTP server) |
 | Settings | Hidden files, app updates |
 
+If VLC on the TV doesn't list the phone under Browse, Local Network, open **Streams** there and type the
+address Paalam shows under **Play on TV** (`http://…:8895/tv.m3u`). It needs no search, only that the TV can reach
+the phone.
+
 ## Safety
 
 - Both servers are off until switched on, only answer devices on the same Wi-Fi, and never use mobile data.

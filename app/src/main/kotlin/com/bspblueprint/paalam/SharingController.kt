@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Environment
 import androidx.compose.runtime.getValue
@@ -57,8 +59,17 @@ class SharingController(private val model: AppModel) : ShareActions {
             address = LanAddress.find()?.host, folders = folders(), photos = store.photos,
             readOnly = store.readOnly, ftpUser = store.ftpUser, ftpPassword = store.ftpPassword,
             dlnaOn = dlna != null, ftpOn = ftp != null, ftpUrl = ftp?.url,
+            playlistUrl = dlna?.playlistUrl, vpn = vpnOn(),
         )
         model.sharingChanged(words())
+    }
+
+    @Suppress("DEPRECATION")
+    private fun vpnOn(): Boolean {
+        val connectivity = model.app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        return connectivity.allNetworks.any {
+            connectivity.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        }
     }
 
     private fun words(): String? = when {
