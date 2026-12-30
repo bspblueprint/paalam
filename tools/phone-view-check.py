@@ -148,22 +148,27 @@ def reaches(seconds, why):
     fail("%s: the video is at %d seconds, not %d (controls shown: %s)" % (why, now, seconds, controls_shown()))
 
 
-def media_volume(*args):
-    """Runs Android's volume command. Android 11 and 15 name it differently, and may answer on either stream."""
-    said = []
-    for tool in (["cmd", "media_session"], ["media"]):
-        done = subprocess.run(["adb", "shell", *tool, "volume", "--stream", "3", "--get"], capture_output=True, text=True, errors="replace", timeout=60)
-        said.append(done.stdout + done.stderr)
-        if "volume is" not in said[-1]:
-            continue
-        if args:
-            adb("shell", *tool, "volume", "--stream", "3", *args)
-        return said[-1]
-    fail("can't read the volume: %s" % said)
-
-
 def volume():
-    return int(re.search(r"volume is (\d+)", media_volume()).group(1))
+    """
+    The media volume, from Android's own report. The volume command sets it on every version,
+    but on Android 11 it answers to the system log instead of to the person asking.
+    """
+    report = adb("shell", "dumpsys", "audio")
+    block = report.partition("- STREAM_MUSIC:")[2].partition("- STREAM_")[0]
+    found = re.search(r"streamVolume:\s*(\d+)", block)
+    if not found:
+        device = re.search(r"Devices:\s*([a-z_]+)", block)
+        levels = dict((name, level) for name, level in re.findall(r"\((\w+)\): (\d+)", block))
+        level = levels.get(device.group(1) if device else "speaker", levels.get("speaker", levels.get("default")))
+        if level is None:
+            fail("can't read the volume: " + (block or report)[:800])
+        return int(level)
+    return int(found.group(1))
+
+
+def set_volume(level):
+    adb("shell", "cmd", "media_session", "volume", "--stream", "3", "--set", str(level))
+    time.sleep(1)
 
 
 def brightness():
@@ -240,7 +245,7 @@ reaches(start + 20, "a tap on the left")
 print("taps skip 10 seconds each way")
 
 held = position()
-media_volume("--set", "5")
+set_volume(5)
 check(volume() == 5, "the test couldn't set the volume: %d" % volume())
 swipe(right, h * 0.7, right, h * 0.3)
 louder = volume()
