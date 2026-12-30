@@ -151,9 +151,11 @@ adb("logcat", "-c")
 
 open_folder()
 tap_on(text("clip.mp4"), "the video")
-time.sleep(4)
+# long enough for the controls to have left again
+time.sleep(6)
 check("PlayerActivity" in front(), "the player didn't open: " + front())
-w, h = size()
+# The screen can't be read while a video plays, as it is never still. The player turns sideways for this wide video.
+h, w = sorted(map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1]))
 # middle tap shows the controls, the next one lands on the pause button in the middle of them
 adb("shell", "input tap %d %d; sleep 1; input tap %d %d" % (w // 2, h // 2, w // 2, h // 2))
 time.sleep(3)
