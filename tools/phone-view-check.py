@@ -156,6 +156,29 @@ time.sleep(6)
 check("PlayerActivity" in front(), "the player didn't open: " + front())
 # The screen can't be read while a video plays, as it is never still. The player turns sideways for this wide video.
 h, w = sorted(map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1]))
+# TEMPORARY, removed before this pull request is ready: small pictures in the log, to see what the taps do.
+import base64
+
+
+def peek(name):
+    picture(name + ".png")
+    run("ffmpeg", "-y", "-v", "error", "-i", name + ".png", "-vf", "scale=480:-2", "-q:v", "6", name + ".jpg")
+    with open(name + ".jpg", "rb") as f:
+        print("PEEK", name, base64.b64encode(f.read()).decode(), flush=True)
+    for line in adb("shell", "dumpsys", "activity", "top").splitlines():
+        if re.search(r"exo_play_pause|exo_center_controls|PlayerControlView|exo_position", line):
+            print("VIEW", name, line.strip(), flush=True)
+
+
+peek("a-before")
+tap(w // 2, h // 2, 0.3)
+peek("b-one-tap")
+tap(w // 2, h // 2, 0.3)
+peek("c-two-taps")
+time.sleep(4)
+peek("d-later")
+print("wm", adb("shell", "wm", "size"))
+raise SystemExit(1)
 # middle tap shows the controls, the next one lands on the pause button in the middle of them
 adb("shell", "input tap %d %d; sleep 1; input tap %d %d" % (w // 2, h // 2, w // 2, h // 2))
 time.sleep(3)
