@@ -135,12 +135,22 @@ def position():
     return sum(1 << n for n in range(7) if levels[n] > levels[7] // 2)
 
 
+def media_volume(*args):
+    """Runs Android's volume command. Android 11 and 15 name it differently, and may answer on either stream."""
+    said = []
+    for tool in (["cmd", "media_session"], ["media"]):
+        done = subprocess.run(["adb", "shell", *tool, "volume", "--stream", "3", "--get"], capture_output=True, text=True, errors="replace", timeout=60)
+        said.append(done.stdout + done.stderr)
+        if "volume is" not in said[-1]:
+            continue
+        if args:
+            adb("shell", *tool, "volume", "--stream", "3", *args)
+        return said[-1]
+    fail("can't read the volume: %s" % said)
+
+
 def volume():
-    out = adb("shell", "cmd", "media_session", "volume", "--stream", "3", "--get")
-    found = re.search(r"volume is (\d+) in range", out)
-    if not found:
-        fail("can't read the volume: " + out)
-    return int(found.group(1))
+    return int(re.search(r"volume is (\d+)", media_volume()).group(1))
 
 
 def brightness():
@@ -218,7 +228,8 @@ check(abs(position() - (start + 20)) <= 1, "a tap on the left: %d to %d seconds"
 print("taps skip 10 seconds each way")
 
 held = position()
-adb("shell", "cmd", "media_session", "volume", "--stream", "3", "--set", "5")
+media_volume("--set", "5")
+check(volume() == 5, "the test couldn't set the volume: %d" % volume())
 swipe(right, h * 0.7, right, h * 0.3)
 louder = volume()
 picture("view-volume-%s.png" % API)
