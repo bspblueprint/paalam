@@ -126,7 +126,7 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
           image="system-images;android-${{ matrix.api }};google_apis;x86_64"
-          yes | sdkmanager --install emulator platform-tools "$image" > /dev/null
+          sdkmanager --install emulator platform-tools "$image" > /dev/null < <(yes)
           echo no | avdmanager create avd -n phone -k "$image" -d pixel_6 --force
           nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
           timeout 400 adb wait-for-device
@@ -167,7 +167,7 @@ jobs:
       - name: Say why it failed
         if: failure()
         run: |
-          why=$({ cat result.txt 2>/dev/null; adb logcat -d -s AndroidRuntime 2>/dev/null; } | head -60 | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          why=$({ cat result.txt 2>/dev/null; adb logcat -d -s AndroidRuntime 2>/dev/null || tail -30 emulator.log 2>/dev/null || true; } | head -60 | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
           echo "::error title=Phone test::$why"
 
   # Only a build that passed on both virtual phones is published.
@@ -204,7 +204,8 @@ jobs:
           merge-multiple: true
       - name: Keep them on the screens branch
         run: |
-          cd pictures
+          mkdir -p pictures; cd pictures
+          ls *.png > /dev/null 2>&1 || exit 0
           git init -q -b screens; git add -A
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Screens from run ${{ github.run_number }}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" screens
