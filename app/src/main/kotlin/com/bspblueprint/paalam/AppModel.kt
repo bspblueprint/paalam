@@ -11,6 +11,7 @@ import com.bspblueprint.paalam.core.Entry
 import com.bspblueprint.paalam.core.Kind
 import com.bspblueprint.paalam.core.LanAddress
 import com.bspblueprint.paalam.core.Progress
+import com.bspblueprint.paalam.media.Shrinker
 import com.bspblueprint.paalam.ui.Category
 import com.bspblueprint.paalam.ui.HomeActions
 import com.bspblueprint.paalam.ui.HomeState
@@ -20,6 +21,8 @@ import com.bspblueprint.paalam.ui.SettingsState
 import com.bspblueprint.paalam.ui.Tab
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -48,6 +51,7 @@ class AppModel(val app: Application) : HomeActions, SettingsActions {
     val files = LocalBrowser(this)
     val remote = RemoteBrowser(this)
     val sharing = SharingController(this)
+    val shrinker = Shrinker(this)
 
     /** Runs one long job at a time, with a progress bar and a Stop button. */
     fun runJob(title: String, done: String?, work: (Progress) -> Unit, after: () -> Unit = {}) {
@@ -87,14 +91,24 @@ class AppModel(val app: Application) : HomeActions, SettingsActions {
         }
     }
 
-    fun refreshHome() {
+    /** A new file was written: tell Android, then bring the lists up to date. */
+    fun added(file: File) {
+        Phone.rescan(app, listOf(file.path))
+        files.refresh()
+        scope.launch {
+            delay(1500)
+            refreshHome().join()
+            files.refresh()
+        }
+    }
+
+    fun refreshHome(): Job =
         scope.launch {
             val volumes = withContext(Dispatchers.IO) { Phone.volumes(app) }
             home = home.copy(volumes = volumes, categories = home.categories.ifEmpty { categories(null) })
             allFiles = withContext(Dispatchers.IO) { runCatching { Phone.allFiles(app) }.getOrDefault(emptyList()) }
             home = home.copy(categories = categories(allFiles))
         }
-    }
 
     private fun categories(files: List<Entry>?): List<Category> {
         val byKind = files?.groupBy { it.kind }

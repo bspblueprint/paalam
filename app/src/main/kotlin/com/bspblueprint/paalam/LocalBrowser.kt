@@ -7,6 +7,7 @@ import com.bspblueprint.paalam.core.Entry
 import com.bspblueprint.paalam.core.FileOps
 import com.bspblueprint.paalam.core.Kind
 import com.bspblueprint.paalam.core.Sort
+import com.bspblueprint.paalam.media.Player
 import com.bspblueprint.paalam.core.sortedFor
 import com.bspblueprint.paalam.ui.BrowserActions
 import com.bspblueprint.paalam.ui.BrowserState
@@ -124,9 +125,24 @@ class LocalBrowser(private val model: AppModel) : BrowserActions {
     override fun open(e: Entry) {
         if (e.isFolder) {
             go(Place.Folder(e.path))
-        } else if (pick == null && !Phone.open(model.app, File(e.path))) {
-            model.message = "No app on this phone opens ${e.name}"
+        } else if (pick == null) {
+            if (e.kind == Kind.VIDEO) play(e) else openWith(e)
         }
+    }
+
+    /** Plays the video here. Next and previous step through the other videos in the same list. */
+    private fun play(e: Entry) {
+        val videos = state?.entries.orEmpty().filter { it.kind == Kind.VIDEO }.map { it.path }
+        if (!Player.open(model.app, videos, e.path)) openWith(e)
+    }
+
+    override fun openWith(e: Entry) {
+        if (!Phone.open(model.app, File(e.path))) model.message = "No app on this phone opens ${e.name}"
+    }
+
+    override fun shrink(items: List<Entry>) {
+        clearSelection()
+        model.shrinker.propose(items.map { File(it.path) })
     }
 
     override fun back() {

@@ -178,3 +178,26 @@ fun InfoDialog(title: String, lines: List<Pair<String, String>>, onDismiss: () -
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
 }
+
+@Composable
+fun ShrinkDialog(ask: ShrinkAsk, onDismiss: () -> Unit, onStart: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(ask.title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                ask.lines.forEach { (label, value) ->
+                    Row(Modifier.padding(vertical = 4.dp)) {
+                        Text(label, Modifier.weight(0.45f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(value, Modifier.weight(0.55f))
+                    }
+                }
+                Text(ask.note, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
+            }
+        },
+        confirmButton = {
+            if (ask.canStart) TextButton(onClick = onStart) { Text("Make smaller") } else if (!ask.reading) TextButton(onClick = onDismiss) { Text("Close") }
+        },
+        dismissButton = { if (ask.canStart || ask.reading) TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}

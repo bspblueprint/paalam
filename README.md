@@ -6,6 +6,7 @@ A file manager for Android with an FTP client, an FTP server and a DLNA media se
 | Tab | What it does |
 |---|---|
 | Files | Storage overview, lists by kind, browse, search, copy, move, rename, delete, zip and unzip, share |
+| Videos | Tap a video to play it here. **Make smaller** saves a smaller copy that looks the same and keeps the original |
 | FTP | Save servers (PC, NAS, router), browse them, download and upload files and folders |
 | Share | **Play on TV** (DLNA, for VLC on a Fire Stick) and **Access from a PC** (FTP server) |
 | Settings | Hidden files, app updates |

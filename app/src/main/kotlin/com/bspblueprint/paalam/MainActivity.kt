@@ -23,6 +23,7 @@ import com.bspblueprint.paalam.ui.LocalThumbnails
 import com.bspblueprint.paalam.ui.PaalamTheme
 import com.bspblueprint.paalam.ui.SettingsScreen
 import com.bspblueprint.paalam.ui.ShareScreen
+import com.bspblueprint.paalam.ui.ShrinkDialog
 import com.bspblueprint.paalam.ui.Tab
 
 class MainActivity : ComponentActivity() {
@@ -64,8 +65,8 @@ class MainActivity : ComponentActivity() {
         val remote = m.remote.state
 
         val sharing = m.sharing.state.dlnaOn || m.sharing.state.ftpOn
-        LaunchedEffect(sharing) {
-            if (sharing && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+        LaunchedEffect(sharing || m.shrinker.job != null) {
+            if ((sharing || m.shrinker.job != null) && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
             }
         }
@@ -88,6 +89,8 @@ class MainActivity : ComponentActivity() {
             onCancelJob = m::cancelJob,
             message = m.message,
             onDismissMessage = { m.message = null },
+            shrinking = m.shrinker.job,
+            onStopShrinking = m.shrinker::stop,
         ) { modifier ->
             when (m.tab) {
                 Tab.FILES ->
@@ -104,5 +107,6 @@ class MainActivity : ComponentActivity() {
                 Tab.SETTINGS -> SettingsScreen(m.settings, m, modifier)
             }
         }
+        m.shrinker.ask?.let { ShrinkDialog(it, m.shrinker::dismiss, m.shrinker::start) }
     }
 }

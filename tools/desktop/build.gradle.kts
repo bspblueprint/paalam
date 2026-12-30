@@ -21,6 +21,8 @@ sourceSets {
         kotlin.srcDir("../../app/src/main/kotlin")
         kotlin.srcDir("../../app/src/androidTest/kotlin")
         kotlin.srcDir("stubs")
+        // These need the Media3 libraries and the newest Android, which only the real build has.
+        kotlin.exclude("**/media/PlayerActivity.kt", "**/media/Shrinker.kt", "**/media/ShrinkService.kt")
         compileClasspath += main.get().output
     }
     create("shots") {

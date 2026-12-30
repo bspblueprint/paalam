@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.CreateNewFolder
@@ -280,6 +281,10 @@ private fun EntryMenu(state: BrowserState, e: Entry, actions: BrowserActions, on
                 DropdownMenuItem(text = { Text("Copy") }, onClick = close { actions.copy(listOf(e)) })
                 DropdownMenuItem(text = { Text("Move") }, onClick = close { actions.move(listOf(e)) })
                 if (!e.isFolder) DropdownMenuItem(text = { Text("Share") }, onClick = close { actions.share(listOf(e)) })
+                if (e.kind == Kind.VIDEO) {
+                    DropdownMenuItem(text = { Text("Make smaller") }, onClick = close { actions.shrink(listOf(e)) })
+                    DropdownMenuItem(text = { Text("Open with another app") }, onClick = close { actions.openWith(e) })
+                }
                 if (e.kind == Kind.ARCHIVE && e.name.endsWith(".zip", ignoreCase = true)) DropdownMenuItem(text = { Text("Unzip") }, onClick = close { actions.unzip(e) })
                 DropdownMenuItem(text = { Text("Compress to zip") }, onClick = close { actions.zip(listOf(e)) })
             }
@@ -325,6 +330,7 @@ private fun SelectionActions(state: BrowserState, selection: List<Entry>, action
                 Action(Icons.Rounded.ContentCopy, "Copy") { actions.copy(selection) }
                 Action(Icons.Rounded.DriveFileMove, "Move") { actions.move(selection) }
                 if (selection.none { it.isFolder }) Action(Icons.Rounded.Share, "Share") { actions.share(selection) }
+                if (selection.isNotEmpty() && selection.all { it.kind == Kind.VIDEO }) Action(Icons.Rounded.Compress, "Smaller") { actions.shrink(selection) }
             }
             Action(Icons.Rounded.Delete, "Delete") { onAsk(Ask.Delete(selection)) }
         }
