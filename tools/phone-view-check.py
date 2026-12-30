@@ -121,18 +121,21 @@ def position():
     """
     The second of the video on screen, read from the picture: its columns spell it out in black and white.
     Reading the words on the controls does not work, as they are redrawn every second and the screen is never still.
+    Right after a jump a busy test phone can show black for a moment, so this waits for the picture.
     """
-    picture("view-time.png")
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", "view-time.png", "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True, timeout=60).stdout
-    if len(raw) != w * h:
-        fail("the picture of the screen is %d bytes, not %d by %d" % (len(raw), w, h))
-    wide = min(w, h * 16 // 9)
-    start_of_line = int(h * 0.3) * w + (w - wide) // 2
-    levels = [raw[start_of_line + (2 * n + 1) * wide // 16] for n in range(8)]
-    # the last column is always white, dimmed or not
-    if levels[7] < 40:
-        fail("the video isn't on screen: %s" % levels)
-    return sum(1 << n for n in range(7) if levels[n] > levels[7] // 2)
+    for _ in range(10):
+        picture("view-time.png")
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", "view-time.png", "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True, timeout=60).stdout
+        if len(raw) != w * h:
+            fail("the picture of the screen is %d bytes, not %d by %d" % (len(raw), w, h))
+        wide = min(w, h * 16 // 9)
+        start_of_line = int(h * 0.3) * w + (w - wide) // 2
+        levels = [raw[start_of_line + (2 * n + 1) * wide // 16] for n in range(8)]
+        # the last column is always white, dimmed or not
+        if levels[7] >= 40:
+            return sum(1 << n for n in range(7) if levels[n] > levels[7] // 2)
+        time.sleep(1)
+    fail("the video isn't on screen: %s" % levels)
 
 
 def reaches(seconds, why):
