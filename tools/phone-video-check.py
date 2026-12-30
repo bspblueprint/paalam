@@ -37,6 +37,10 @@ def screen():
 def fail(why):
     print("FAILED:", why)
     picture("video-failed-%s.png" % API)
+    print("in front:", front())
+    print(adb("shell", "dumpsys", "window").partition("mCurrentFocus")[2].split("\n")[0])
+    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
+    print("on screen:", re.findall(r'(?:text|content-desc)="([^"]+)"', adb("exec-out", "cat", "/sdcard/ui.xml")))
     print(adb("logcat", "-d", "-s", "AndroidRuntime", "ExoPlayerImplInternal", "TransformerInternal")[-4000:])
     raise SystemExit(1)
 
@@ -87,6 +91,8 @@ adb("shell", "am", "force-stop", APP)
 adb("shell", "rm", "-rf", FOLDER)
 adb("shell", "mkdir", "-p", FOLDER)
 adb("push", "holiday.mp4", ORIGINAL)
+# the first full screen app on a new phone brings up Android's "swipe down to exit" tip, which takes the next Back press
+adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
 adb("logcat", "-c")
 adb("shell", "am", "start", "-W", "-n", APP + "/.MainActivity")
 time.sleep(4)
@@ -107,6 +113,8 @@ if "PlayerActivity" not in front():
 print("the built-in player plays the video")
 adb("shell", "input", "keyevent", "BACK")
 time.sleep(2)
+if "PlayerActivity" in front():
+    fail("Back didn't close the player")
 
 tap(lambda n: n.get("content-desc") == "More for holiday.mp4", "the video's menu")
 tap(text("Make smaller"), "Make smaller in the menu")
