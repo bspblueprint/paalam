@@ -118,11 +118,21 @@ def pause():
 
 
 def position():
-    words = find(lambda n: n.get("resource-id") == APP + ":id/exo_position", "the time in the video", scrolls=0).get("text")
-    seconds = 0
-    for part in words.split(":"):
-        seconds = seconds * 60 + int(part)
-    return seconds
+    """
+    The second of the video on screen, read from the picture: its columns spell it out in black and white.
+    Reading the words on the controls does not work, as they are redrawn every second and the screen is never still.
+    """
+    picture("view-time.png")
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", "view-time.png", "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True, timeout=60).stdout
+    if len(raw) != w * h:
+        fail("the picture of the screen is %d bytes, not %d by %d" % (len(raw), w, h))
+    wide = min(w, h * 16 // 9)
+    start_of_line = int(h * 0.3) * w + (w - wide) // 2
+    levels = [raw[start_of_line + (2 * n + 1) * wide // 16] for n in range(8)]
+    # the last column is always white, dimmed or not
+    if levels[7] < 40:
+        fail("the video isn't on screen: %s" % levels)
+    return sum(1 << n for n in range(7) if levels[n] > levels[7] // 2)
 
 
 def volume():
@@ -155,13 +165,16 @@ def open_folder():
     tap_on(text("AViewCheck"), "the test folder")
 
 
+# The video's second, in binary, as seven black or white columns, and an eighth that stays white.
+CLOCK = "format=gray,geq=lum='255*if(eq(floor(X*8/W),7),1,mod(floor(floor(T)/pow(2,floor(X*8/W))),2))',format=yuv420p"
+
 # A two minute video, a photo, a drawing and a moving picture.
 def make(*args):
     run("ffmpeg", "-y", "-v", "error", *args, timeout=300)
 
 
-make("-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25", "-f", "lavfi", "-i", "sine=frequency=330", "-t", "120",
-     "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", "clip.mp4")
+make("-f", "lavfi", "-i", "color=black:size=160x90:rate=25", "-f", "lavfi", "-i", "sine=frequency=330", "-t", "120",
+     "-vf", CLOCK, "-c:v", "libx264", "-preset", "veryfast", "-g", "25", "-c:a", "aac", "-shortest", "clip.mp4")
 make("-f", "lavfi", "-i", "testsrc2=size=6000x4000", "-frames:v", "1", "a.jpg")
 make("-f", "lavfi", "-i", "smptebars=size=800x1200", "-frames:v", "1", "b.png")
 make("-f", "lavfi", "-i", "testsrc=size=480x320:rate=5", "-t", "2", "-loop", "0", "c.gif")
@@ -190,8 +203,8 @@ else:
     fail("the controls didn't leave by themselves")
 pause()
 check(controls_shown(), "the controls left a paused video")
-find(lambda n: n.get("content-desc") == "Play", "the play button after pausing", scrolls=0)
 start = position()
+print("paused at", start, "seconds")
 right, left, row = w * 0.85, w * 0.15, h * 0.4
 tap(right, row, 0.1)
 picture("view-skip-%s.png" % API)
