@@ -92,6 +92,31 @@ def swipe(x1, y1, x2, y2, ms=500):
     time.sleep(1.5)
 
 
+def controls_shown():
+    """Asks Android itself, which works while a video plays. Reading the screen does not: it waits for it to be still."""
+    found = re.search(r"\{\w+ (\S)[^\n]*app:id/exo_center_controls\}", adb("shell", "dumpsys", "activity", "top"))
+    return bool(found) and found.group(1) == "V"
+
+
+def still():
+    first = picture("view-still.png")
+    time.sleep(1)
+    return picture("view-still.png") == first
+
+
+def pause():
+    """Pauses with the button in the middle, first bringing up the controls with a middle tap if they are away."""
+    for attempt in range(3):
+        shown = controls_shown()
+        if not shown:
+            tap(w // 2, h // 2, 0.3)
+        tap(w // 2, h // 2, 4)
+        if still():
+            return
+        print("still playing after try %d, controls shown before it: %s, now: %s" % (attempt + 1, shown, controls_shown()))
+    fail("the middle of the screen didn't pause the video")
+
+
 def position():
     words = find(lambda n: n.get("resource-id") == APP + ":id/exo_position", "the time in the video", scrolls=0).get("text")
     seconds = 0
@@ -156,32 +181,9 @@ time.sleep(6)
 check("PlayerActivity" in front(), "the player didn't open: " + front())
 # The screen can't be read while a video plays, as it is never still. The player turns sideways for this wide video.
 h, w = sorted(map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1]))
-# TEMPORARY, removed before this pull request is ready: small pictures in the log, to see what the taps do.
-import base64
-
-
-def peek(name):
-    picture(name + ".png")
-    run("ffmpeg", "-y", "-v", "error", "-i", name + ".png", "-vf", "scale=480:-2", "-q:v", "6", name + ".jpg")
-    with open(name + ".jpg", "rb") as f:
-        print("PEEK", name, base64.b64encode(f.read()).decode(), flush=True)
-    for line in adb("shell", "dumpsys", "activity", "top").splitlines():
-        if re.search(r"exo_play_pause|exo_center_controls|PlayerControlView|exo_position", line):
-            print("VIEW", name, line.strip(), flush=True)
-
-
-peek("a-before")
-tap(w // 2, h // 2, 0.3)
-peek("b-one-tap")
-tap(w // 2, h // 2, 0.3)
-peek("c-two-taps")
-time.sleep(4)
-peek("d-later")
-print("wm", adb("shell", "wm", "size"))
-raise SystemExit(1)
-# middle tap shows the controls, the next one lands on the pause button in the middle of them
-adb("shell", "input tap %d %d; sleep 1; input tap %d %d" % (w // 2, h // 2, w // 2, h // 2))
-time.sleep(3)
+check(not controls_shown(), "the controls didn't leave by themselves")
+pause()
+check(controls_shown(), "the controls left a paused video")
 find(lambda n: n.get("content-desc") == "Play", "the play button after pausing", scrolls=0)
 start = position()
 right, left, row = w * 0.85, w * 0.15, h * 0.4
