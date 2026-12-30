@@ -1,0 +1,210 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      key: ${{ steps.key.outputs.kind }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      # Main builds are signed with one permanent key, so each new version installs over the last one.
+      # The key file is locked with the KEYSTORE_PASSWORD secret, is made once, and lives on the "signing-key" branch.
+      # Anyone who can read the repository can copy that file, so only the password protects it: at least 16 characters.
+      - name: Prepare signing key
+        id: key
+        if: github.ref == 'refs/heads/main'
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::warning title=Throwaway key::Add a KEYSTORE_PASSWORD secret so new versions can install over old ones."
+            echo "kind=throwaway" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ ${#KEYSTORE_PASSWORD} -lt 16 ]; then
+            echo "::error title=Password too short::KEYSTORE_PASSWORD needs at least 16 characters."; exit 1
+          fi
+          k="$RUNNER_TEMP/release.p12"
+          if [ -n "$(git ls-remote --heads origin signing-key)" ]; then
+            git fetch --depth 1 origin signing-key
+            git show FETCH_HEAD:release.p12 > "$k"
+          else
+            keytool -genkeypair -keystore "$k" -storetype PKCS12 -storepass:env KEYSTORE_PASSWORD -alias paalam -keyalg RSA -keysize 4096 \
+              -validity 18250 -dname "CN=Paalam"
+            d=$(mktemp -d); cp "$k" "$d/release.p12"
+            printf 'The locked signing key of Paalam. Do not delete this branch: without it, new versions cannot install over old ones.\n' > "$d/README.md"
+            cd "$d"; git init -q -b signing-key; git add -A
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Locked signing key"
+            git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" signing-key
+          fi
+          keytool -list -keystore "$k" -storepass:env KEYSTORE_PASSWORD -alias paalam > /dev/null
+          echo "kind=fixed" >> "$GITHUB_OUTPUT"; echo "PAALAM_KEYSTORE=$k" >> "$GITHUB_ENV"
+
+      - name: Test
+        run: gradle :core:test --continue 2>&1 | tee build.log
+
+      - name: Build
+        env:
+          KEYSTORE_PASSWORD: ${{ env.PAALAM_KEYSTORE != '' && secrets.KEYSTORE_PASSWORD || '' }}
+        run: |
+          gradle assembleRelease assembleDebug assembleDebugAndroidTest 2>&1 | tee build.log
+          mkdir -p out phone
+          cp app/build/outputs/apk/release/app-release.apk "out/Paalam-${{ github.ref != 'refs/heads/main' && 'test-' || '' }}1.0.${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk phone/app.apk
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk phone/test.apk
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Paalam-apk
+          path: out/*.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phone-test
+          path: phone/*.apk
+
+      # Puts the reason on the run's summary page, where it can be read without opening the log.
+      - name: Say why it failed
+        if: failure()
+        run: |
+          if [ -f build.log ]; then
+            why=$(grep -E '^e:|^FAILURE|What went wrong|^> |^ +> |error:|ERROR|Execution failed|FAILED|Exception:' build.log | head -60 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            echo "::error title=Build log::$why"
+          fi
+
+  # Android 11 is the Realme X; a recent Android stands in for the Pixel 9a.
+  phone:
+    name: phone (Android ${{ matrix.android }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { android: 11, api: 30 }
+          - { android: 15, api: 35 }
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: phone-test
+          path: phone
+      - uses: actions/download-artifact@v4
+        with:
+          name: Paalam-apk
+          path: apk
+      - name: Start Android
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          image="system-images;android-${{ matrix.api }};google_apis;x86_64"
+          yes | sdkmanager --install emulator platform-tools "$image" > /dev/null
+          echo no | avdmanager create avd -n phone -k "$image" -d pixel_6 --force
+          nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          timeout 400 adb wait-for-device
+          timeout 400 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - name: Test on the phone
+        run: |
+          p=com.bspblueprint.paalam
+          adb install -r phone/app.apk; adb install -r phone/test.apk
+          # Android 11 and later ask for this on a settings page; a test phone can just be told yes
+          adb shell appops set --uid $p MANAGE_EXTERNAL_STORAGE allow
+          adb logcat -c
+          adb shell am instrument -w $p.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
+          grep -q "^OK (" result.txt
+          adb shell mkdir -p /sdcard/Movies /sdcard/Download
+          adb shell "echo hello > /sdcard/Download/hello.txt"
+          adb shell am start -W -n $p/.MainActivity
+          sleep 8
+          adb exec-out screencap -p > home-${{ matrix.api }}.png
+          adb logcat -d -s AndroidRuntime > crash.txt
+          if grep -q "FATAL EXCEPTION" crash.txt; then exit 1; fi
+          # the app people install is the shrunk one: it has to start too, with both servers able to load
+          adb uninstall $p.test > /dev/null; adb uninstall $p > /dev/null
+          adb install -r apk/*.apk
+          adb shell appops set --uid $p MANAGE_EXTERNAL_STORAGE allow
+          adb logcat -c
+          adb shell am start -W -n $p/.MainActivity
+          sleep 8
+          adb exec-out screencap -p > release-${{ matrix.api }}.png
+          adb logcat -d -s AndroidRuntime > crash.txt
+          if grep -q "FATAL EXCEPTION" crash.txt; then exit 1; fi
+          test -n "$(adb shell pidof $p)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-${{ matrix.api }}
+          path: "*.png"
+      - name: Say why it failed
+        if: failure()
+        run: |
+          why=$({ cat result.txt 2>/dev/null; adb logcat -d -s AndroidRuntime 2>/dev/null; } | head -60 | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          echo "::error title=Phone test::$why"
+
+  # Only a build that passed on both virtual phones is published.
+  release:
+    needs: [build, phone]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Paalam-apk
+          path: out
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="1.0.${{ github.run_number }}"
+          note="Tap **Paalam-$v.apk** below to download it, then open it to install."
+          [ "${{ needs.build.outputs.key }}" = fixed ] || note="$note This build has a throwaway key: a later version will need this one to be uninstalled first."
+          gh release create "v$v" out/*.apk --repo "${{ github.repository }}" --target "$GITHUB_SHA" --title "Paalam $v" --notes "$note"
+
+  # Pictures of the real app on the virtual phones, kept on their own branch.
+  pictures:
+    needs: phone
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: screens-*
+          path: pictures
+          merge-multiple: true
+      - name: Keep them on the screens branch
+        run: |
+          cd pictures
+          git init -q -b screens; git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Screens from run ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" screens

@@ -1,0 +1,27 @@
+# Paalam
+
+A file manager for Android with an FTP client, an FTP server and a DLNA media server.
+"Paalam" (பாலம்) means bridge.
+
+| Tab | What it does |
+|---|---|
+| Files | Storage overview, lists by kind, browse, search, copy, move, rename, delete, zip and unzip, share |
+| FTP | Save servers (PC, NAS, router), browse them, download and upload files and folders |
+| Share | **Play on TV** (DLNA, for VLC on a Fire Stick) and **Access from a PC** (FTP server) |
+| Settings | Hidden files, app updates |
+
+## Safety
+
+- Both servers are off until switched on, only answer devices on the same Wi-Fi, and never use mobile data.
+- The FTP server always needs a password and is read-only unless that is switched off. FTP is not encrypted.
+- DLNA has no passwords: anyone on the Wi-Fi can play what the chosen folders hold while it is on.
+- Saved passwords are locked with the phone's key store.
+
+## Building
+
+GitHub Actions builds the app (`.github/workflows/build.yml`). Builds from `main` are published as releases.
+Add a `KEYSTORE_PASSWORD` secret (16 or more characters) so that every release is signed with the same key.
+
+`tools/desktop` builds the logic, the tests and pictures of the screens on a computer without the Android SDK:
+
+    cd tools/desktop && gradle test shots
