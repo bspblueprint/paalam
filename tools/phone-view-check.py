@@ -135,6 +135,16 @@ def position():
     return sum(1 << n for n in range(7) if levels[n] > levels[7] // 2)
 
 
+def reaches(seconds, why):
+    """A busy test phone can take a few seconds to draw the frame it jumped to."""
+    for _ in range(10):
+        now = position()
+        if abs(now - seconds) <= 1:
+            return
+        time.sleep(1)
+    fail("%s: the video is at %d seconds, not %d (controls shown: %s)" % (why, now, seconds, controls_shown()))
+
+
 def media_volume(*args):
     """Runs Android's volume command. Android 11 and 15 name it differently, and may answer on either stream."""
     said = []
@@ -218,13 +228,12 @@ print("paused at", start, "seconds")
 right, left, row = w * 0.85, w * 0.15, h * 0.4
 tap(right, row, 0.1)
 picture("view-skip-%s.png" % API)
-time.sleep(1.5)
-check(abs(position() - (start + 10)) <= 1, "one tap on the right: %d to %d seconds" % (start, position()))
+reaches(start + 10, "one tap on the right")
 tap(right, row, 0)
 tap(right, row)
-check(abs(position() - (start + 30)) <= 1, "two more taps on the right: %d to %d seconds" % (start, position()))
+reaches(start + 30, "two more taps on the right")
 tap(left, row)
-check(abs(position() - (start + 20)) <= 1, "a tap on the left: %d to %d seconds" % (start, position()))
+reaches(start + 20, "a tap on the left")
 print("taps skip 10 seconds each way")
 
 held = position()
