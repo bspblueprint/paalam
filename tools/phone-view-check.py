@@ -121,26 +121,54 @@ def position():
     """
     The second of the video on screen, read from the picture: its columns spell it out in black and white.
     Reading the words on the controls does not work, as they are redrawn every second and the screen is never still.
+    Right after a jump a busy test phone can show black for a moment, so this waits for the picture.
     """
-    picture("view-time.png")
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", "view-time.png", "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True, timeout=60).stdout
-    if len(raw) != w * h:
-        fail("the picture of the screen is %d bytes, not %d by %d" % (len(raw), w, h))
-    wide = min(w, h * 16 // 9)
-    start_of_line = int(h * 0.3) * w + (w - wide) // 2
-    levels = [raw[start_of_line + (2 * n + 1) * wide // 16] for n in range(8)]
-    # the last column is always white, dimmed or not
-    if levels[7] < 40:
-        fail("the video isn't on screen: %s" % levels)
-    return sum(1 << n for n in range(7) if levels[n] > levels[7] // 2)
+    for _ in range(10):
+        picture("view-time.png")
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", "view-time.png", "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True, timeout=60).stdout
+        if len(raw) != w * h:
+            fail("the picture of the screen is %d bytes, not %d by %d" % (len(raw), w, h))
+        wide = min(w, h * 16 // 9)
+        start_of_line = int(h * 0.3) * w + (w - wide) // 2
+        levels = [raw[start_of_line + (2 * n + 1) * wide // 16] for n in range(8)]
+        # the last column is always white, dimmed or not
+        if levels[7] >= 40:
+            return sum(1 << n for n in range(7) if levels[n] > levels[7] // 2)
+        time.sleep(1)
+    fail("the video isn't on screen: %s" % levels)
+
+
+def reaches(seconds, why):
+    """A busy test phone can take a few seconds to draw the frame it jumped to."""
+    for _ in range(10):
+        now = position()
+        if abs(now - seconds) <= 1:
+            return
+        time.sleep(1)
+    fail("%s: the video is at %d seconds, not %d (controls shown: %s)" % (why, now, seconds, controls_shown()))
 
 
 def volume():
-    out = adb("shell", "cmd", "media_session", "volume", "--stream", "3", "--get")
-    found = re.search(r"volume is (\d+) in range", out)
+    """
+    The media volume, from Android's own report. The volume command sets it on every version,
+    but on Android 11 it answers to the system log instead of to the person asking.
+    """
+    report = adb("shell", "dumpsys", "audio")
+    block = report.partition("- STREAM_MUSIC:")[2].partition("- STREAM_")[0]
+    found = re.search(r"streamVolume:\s*(\d+)", block)
     if not found:
-        fail("can't read the volume: " + out)
+        device = re.search(r"Devices:\s*([a-z_]+)", block)
+        levels = dict((name, level) for name, level in re.findall(r"\((\w+)\): (\d+)", block))
+        level = levels.get(device.group(1) if device else "speaker", levels.get("speaker", levels.get("default")))
+        if level is None:
+            fail("can't read the volume: " + (block or report)[:800])
+        return int(level)
     return int(found.group(1))
+
+
+def set_volume(level):
+    adb("shell", "cmd", "media_session", "volume", "--stream", "3", "--set", str(level))
+    time.sleep(1)
 
 
 def brightness():
@@ -208,17 +236,17 @@ print("paused at", start, "seconds")
 right, left, row = w * 0.85, w * 0.15, h * 0.4
 tap(right, row, 0.1)
 picture("view-skip-%s.png" % API)
-time.sleep(1.5)
-check(abs(position() - (start + 10)) <= 1, "one tap on the right: %d to %d seconds" % (start, position()))
+reaches(start + 10, "one tap on the right")
 tap(right, row, 0)
 tap(right, row)
-check(abs(position() - (start + 30)) <= 1, "two more taps on the right: %d to %d seconds" % (start, position()))
+reaches(start + 30, "two more taps on the right")
 tap(left, row)
-check(abs(position() - (start + 20)) <= 1, "a tap on the left: %d to %d seconds" % (start, position()))
+reaches(start + 20, "a tap on the left")
 print("taps skip 10 seconds each way")
 
 held = position()
-adb("shell", "cmd", "media_session", "volume", "--stream", "3", "--set", "5")
+set_volume(5)
+check(volume() == 5, "the test couldn't set the volume: %d" % volume())
 swipe(right, h * 0.7, right, h * 0.3)
 louder = volume()
 picture("view-volume-%s.png" % API)
