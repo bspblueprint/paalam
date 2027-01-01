@@ -50,6 +50,11 @@ class Store(context: Context) {
         get() = prefs.getBoolean("readOnly", true)
         set(v) = prefs.edit().putBoolean("readOnly", v).apply()
 
+    /** The one folder a PC can reach. Null for all of the internal storage. */
+    var ftpFolder: String?
+        get() = prefs.getString("ftpFolder", null)
+        set(v) = prefs.edit().putString("ftpFolder", v).apply()
+
     val serverId: String
         get() = prefs.getString("udn", null) ?: ("uuid:" + UUID.randomUUID()).also { prefs.edit().putString("udn", it).apply() }
 

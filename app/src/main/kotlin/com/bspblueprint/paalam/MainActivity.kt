@@ -44,6 +44,16 @@ class MainActivity : ComponentActivity() {
         model.resume()
     }
 
+    override fun onStart() {
+        super.onStart()
+        model.sharing.visible = true
+    }
+
+    override fun onStop() {
+        model.sharing.visible = false
+        super.onStop()
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         model.resume()

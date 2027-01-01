@@ -26,12 +26,18 @@ internal class Ssdp(private val lan: LanAddress, private val udn: String, privat
 
     fun start() {
         val s = MulticastSocket(null as java.net.SocketAddress?)
-        s.reuseAddress = true
-        s.bind(InetSocketAddress(1900))
-        val nic = NetworkInterface.getByName(lan.interfaceName) ?: NetworkInterface.getByInetAddress(lan.address)
-        s.joinGroup(InetSocketAddress(group, 1900), nic)
-        if (nic != null) s.networkInterface = nic
-        s.timeToLive = 4
+        try {
+            s.reuseAddress = true
+            s.bind(InetSocketAddress(1900))
+            val nic = NetworkInterface.getByName(lan.interfaceName) ?: NetworkInterface.getByInetAddress(lan.address)
+            s.joinGroup(InetSocketAddress(group, 1900), nic)
+            if (nic != null) s.networkInterface = nic
+            s.timeToLive = 4
+        } catch (e: IOException) {
+            // A hotspot that is just starting may not be ready. This is tried again, so don't leave the socket behind.
+            s.close()
+            throw e
+        }
         socket = s
         running = true
         thread(name = "ssdp-listen", isDaemon = true) { listen(s) }

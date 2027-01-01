@@ -27,7 +27,7 @@ sealed interface Place {
 }
 
 /** Why the person is choosing something in the file browser on behalf of another screen. */
-enum class Pick { UPLOAD, TV_FOLDER }
+enum class Pick { UPLOAD, TV_FOLDER, PC_FOLDER }
 
 /** The files on the phone. */
 class LocalBrowser(private val model: AppModel) : BrowserActions {
@@ -73,7 +73,11 @@ class LocalBrowser(private val model: AppModel) : BrowserActions {
             sort = model.store.sort,
             clipboard = clipboardWords(),
             picking = pick == Pick.UPLOAD,
-            pickingFolder = pick == Pick.TV_FOLDER,
+            pickingFolder = when (pick) {
+                Pick.TV_FOLDER -> "Show this folder on the TV?"
+                Pick.PC_FOLDER -> "Let the PC reach this folder?"
+                else -> null
+            },
             canCreate = to is Place.Folder,
         )
         load()
@@ -105,7 +109,7 @@ class LocalBrowser(private val model: AppModel) : BrowserActions {
                     when (where) {
                         is Place.Folder -> {
                             val list = FileOps.list(File(where.path), model.store.showHidden, model.store.sort)
-                            if (pick == Pick.TV_FOLDER) list.filter { it.isFolder } else list
+                            if (pick == Pick.TV_FOLDER || pick == Pick.PC_FOLDER) list.filter { it.isFolder } else list
                         }
                         is Place.ByKind -> model.allFiles.filter { it.kind == where.kind && File(it.path).exists() }.sortedFor(model.store.sort)
                     }
@@ -307,8 +311,9 @@ class LocalBrowser(private val model: AppModel) : BrowserActions {
 
     override fun pickFolder() {
         val where = place as? Place.Folder ?: return
+        val why = pick
         endPicking()
         model.tab = Tab.SHARE
-        model.sharing.added(where.path)
+        if (why == Pick.PC_FOLDER) model.sharing.ftpFolder(where.path) else model.sharing.added(where.path)
     }
 }

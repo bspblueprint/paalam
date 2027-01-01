@@ -9,7 +9,6 @@ import androidx.compose.runtime.setValue
 import com.bspblueprint.paalam.core.Cancelled
 import com.bspblueprint.paalam.core.Entry
 import com.bspblueprint.paalam.core.Kind
-import com.bspblueprint.paalam.core.LanAddress
 import com.bspblueprint.paalam.core.Progress
 import com.bspblueprint.paalam.media.Shrinker
 import com.bspblueprint.paalam.ui.Category
@@ -125,7 +124,7 @@ class AppModel(val app: Application) : HomeActions, SettingsActions {
 
     fun stopSharing() = sharing.stopAll()
 
-    fun networkChanged(lan: LanAddress?) = sharing.networkChanged(lan)
+    fun networkChanged() = sharing.networkChanged()
 
     override fun openFolder(path: String) {
         tab = Tab.FILES

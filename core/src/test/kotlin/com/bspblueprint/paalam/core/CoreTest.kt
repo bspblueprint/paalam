@@ -171,6 +171,36 @@ class FtpTest {
         }
     }
 
+    @Test fun nothingOutsideTheChosenFolderCanBeReached() {
+        val phone = tmp.newFolder("p")
+        File(phone, "private.txt").writeText("p")
+        val chosen = File(phone, "Camera").apply { mkdir() }
+        File(chosen, "a.jpg").writeText("a")
+        val port = freePort()
+        val server = share(chosen, readOnly = false, port = port)
+        val client = org.apache.commons.net.ftp.FTPClient()
+        try {
+            client.connect("127.0.0.1", port)
+            assertTrue(client.login("paalam", "secret123"))
+            client.enterLocalPassiveMode()
+            assertEquals(listOf("a.jpg"), client.listNames()!!.toList())
+            client.changeWorkingDirectory("..")
+            assertEquals("/", client.printWorkingDirectory())
+            for (path in listOf("../private.txt", "/../private.txt", "/Camera/../../private.txt", phone.path + "/private.txt")) {
+                assertEquals(path, null, client.retrieveFileStream(path))
+                assertFalse(path, client.deleteFile(path))
+            }
+            assertTrue(File(phone, "private.txt").exists())
+        } finally {
+            runCatching { client.disconnect() }
+            server.stop()
+        }
+    }
+
+    @Test fun aMissingFolderIsNotShared() {
+        assertThrows(IllegalArgumentException::class.java) { share(File(tmp.root, "gone"), readOnly = true, port = freePort()) }
+    }
+
     @Test fun serverNamesCannotEscape() {
         assertEquals(null, FtpRemote.safeName("../x"))
         assertEquals(null, FtpRemote.safeName(".."))

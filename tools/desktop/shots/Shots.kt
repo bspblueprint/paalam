@@ -54,9 +54,9 @@ fun main(args: Array<String>) {
     )
     val browser = BrowserState("Download", listOf(Crumb("Internal storage", "/s"), Crumb("Download", "/s/d")), files)
     val share = ShareState(
-        address = "192.168.1.23", dlnaOn = true,
+        reach = listOf(Reach("Wi-Fi", "192.168.1.23", "http://192.168.1.23:8895/tv.m3u", "ftp://192.168.1.23:2121")), dlnaOn = true,
         folders = listOf(TvFolder("Movies", "a", true), TvFolder("Camera", "b", true), TvFolder("Download", "c", false), TvFolder("Music", "d", false)),
-        ftpOn = true, ftpUrl = "ftp://192.168.1.23:2121", ftpPassword = "k7m2p9qx",
+        ftpOn = true, ftpFolder = "Camera", ftpPassword = "k7m2p9qx",
     )
     for (dark in listOf(false, true)) {
         val s = if (dark) "-dark" else ""

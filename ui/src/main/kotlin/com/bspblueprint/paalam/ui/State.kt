@@ -31,8 +31,8 @@ data class BrowserState(
     val remote: Boolean = false,
     /** True while picking files to upload to an FTP server. */
     val picking: Boolean = false,
-    /** True while choosing a folder for the TV to see. */
-    val pickingFolder: Boolean = false,
+    /** The question to ask while choosing a folder to share, or null. */
+    val pickingFolder: String? = null,
     /** A list by kind (all videos) has no folder to create things in. */
     val canCreate: Boolean = true,
 )
@@ -96,18 +96,27 @@ interface FtpActions {
 
 data class TvFolder(val name: String, val path: String, val on: Boolean)
 
-data class ShareState(
-    /** The phone's Wi-Fi address, or null when it isn't on a local network. */
-    val address: String? = null,
-    val dlnaOn: Boolean = false,
+/** One network that others can reach the phone on, with the addresses to use there. */
+data class Reach(
+    /** "Wi-Fi", "its hotspot" or "cable". */
+    val network: String,
+    val host: String,
     /** For a TV that can't find the phone by itself; null while TV sharing is off. */
     val playlistUrl: String? = null,
+    val ftpUrl: String? = null,
+)
+
+data class ShareState(
+    /** Empty when the phone is on no Wi-Fi and its hotspot is off. Sharing that is on then waits for one. */
+    val reach: List<Reach> = emptyList(),
+    val dlnaOn: Boolean = false,
     /** A VPN is on, which can stop other devices from reaching the phone. */
     val vpn: Boolean = false,
     val folders: List<TvFolder> = emptyList(),
     val photos: Boolean = false,
     val ftpOn: Boolean = false,
-    val ftpUrl: String? = null,
+    /** The name of the one folder a PC can reach, or null for all files. */
+    val ftpFolder: String? = null,
     val ftpUser: String = "paalam",
     val ftpPassword: String = "",
     val readOnly: Boolean = true,
@@ -123,7 +132,9 @@ interface ShareActions {
     fun readOnly(on: Boolean) {}
     fun credentials(user: String, password: String) {}
     fun newPassword() {}
-    fun copyAddress() {}
+    fun chooseFtpFolder() {}
+    fun allFtpFiles() {}
+    fun copyAddress(url: String) {}
 }
 
 data class SettingsState(

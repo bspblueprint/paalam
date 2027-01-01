@@ -129,7 +129,7 @@ fun BrowserScreen(state: BrowserState, actions: BrowserActions, modifier: Modifi
             }
 
             when {
-                state.pickingFolder -> BottomStrip("Show this folder on the TV?", "Choose", Icons.Rounded.Check, state.canCreate, actions::cancelPaste, actions::pickFolder)
+                state.pickingFolder != null -> BottomStrip(state.pickingFolder, "Choose", Icons.Rounded.Check, state.canCreate, actions::cancelPaste, actions::pickFolder)
                 state.picking -> BottomStrip("${state.selected.size} chosen", "Upload", Icons.Rounded.Upload, state.selected.isNotEmpty(), actions::cancelPaste, actions::sendPicked)
                 state.selected.isNotEmpty() -> SelectionActions(state, selection, actions) { ask = it }
                 state.clipboard != null -> BottomStrip(state.clipboard, "Paste here", Icons.Rounded.ContentPaste, state.canCreate, actions::cancelPaste, actions::paste)
@@ -252,7 +252,7 @@ private fun Rows(state: BrowserState, entries: List<Entry>, actions: BrowserActi
                     .background(if (chosen) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
                     .combinedClickable(
                         onClick = { if (state.selected.isEmpty() && (!state.picking || e.isFolder)) actions.open(e) else actions.toggle(e) },
-                        onLongClick = { if (!state.pickingFolder) actions.toggle(e) },
+                        onLongClick = { if (state.pickingFolder == null) actions.toggle(e) },
                     )
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -262,7 +262,7 @@ private fun Rows(state: BrowserState, entries: List<Entry>, actions: BrowserActi
                     Text(e.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(subtitle(e), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
-                if (state.selected.isEmpty() && !state.picking && !state.pickingFolder) EntryMenu(state, e, actions, onAsk)
+                if (state.selected.isEmpty() && !state.picking && state.pickingFolder == null) EntryMenu(state, e, actions, onAsk)
             }
         }
     }
@@ -308,7 +308,7 @@ private fun Grid(state: BrowserState, entries: List<Entry>, actions: BrowserActi
                     .background(if (chosen) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant)
                     .combinedClickable(
                         onClick = { if (state.selected.isEmpty() && (!state.picking || e.isFolder)) actions.open(e) else actions.toggle(e) },
-                        onLongClick = { if (!state.pickingFolder) actions.toggle(e) },
+                        onLongClick = { if (state.pickingFolder == null) actions.toggle(e) },
                     )
                     .padding(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,

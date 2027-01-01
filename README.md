@@ -8,7 +8,7 @@ A file manager for Android with an FTP client, an FTP server and a DLNA media se
 | Files | Storage overview, lists by kind, browse, search, copy, move, rename, delete, zip and unzip, share. Pictures open here: swipe for the next, pinch to zoom |
 | Videos | Tap a video to play it here: tap the sides to skip, swipe for volume and brightness. **Make smaller** saves a smaller copy that looks the same and keeps the original |
 | FTP | Save servers (PC, NAS, router), browse them, download and upload files and folders |
-| Share | **Play on TV** (DLNA, for VLC on a Fire Stick) and **Access from a PC** (FTP server) |
+| Share | **Play on TV** (DLNA, for VLC on a Fire Stick) and **Access from a PC** (FTP server, for all files or one folder). Works on Wi-Fi, on the phone's own hotspot, and on both at once |
 | Settings | Hidden files, app updates |
 
 If VLC on the TV doesn't list the phone under Browse, Local Network, open **Streams** there and type the
@@ -17,7 +17,9 @@ the phone.
 
 ## Safety
 
-- Both servers are off until switched on, only answer devices on the same Wi-Fi, and never use mobile data.
+- Both servers are off until switched on, only answer devices on the same Wi-Fi or the phone's
+  hotspot, and never use mobile data. Each network gets its own server, bound to that network's address.
+- Sharing that is on follows the phone to another Wi-Fi or its hotspot, and stops after 5 minutes without either.
 - The FTP server always needs a password and is read-only unless that is switched off. FTP is not encrypted.
 - DLNA has no passwords: anyone on the Wi-Fi can play what the chosen folders hold while it is on.
 - Saved passwords are locked with the phone's key store.

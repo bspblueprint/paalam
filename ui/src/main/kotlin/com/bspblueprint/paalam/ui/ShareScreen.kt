@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Visibility
@@ -50,15 +51,15 @@ fun ShareScreen(state: ShareState, actions: ShareActions, modifier: Modifier = M
     var shown by remember { mutableStateOf(false) }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Share", Modifier.padding(top = 20.dp), style = MaterialTheme.typography.headlineMedium)
-        if (state.address == null) {
+        if (state.reach.isEmpty()) {
             Panel {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Tile(Icons.Rounded.WifiOff, MaterialTheme.colorScheme.error, 40.dp)
-                    Text("Join a Wi-Fi network to share. Sharing never uses mobile data.", Modifier.padding(start = 12.dp))
+                    Text(if (state.dlnaOn || state.ftpOn) "Waiting for Wi-Fi or the hotspot. Sharing goes on by itself when one is back." else "Join a Wi-Fi network or switch on the hotspot to share. Sharing never uses mobile data.", Modifier.padding(start = 12.dp))
                 }
             }
         } else {
-            Text("This phone on Wi-Fi: ${state.address}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            state.reach.forEach { Text("This phone on ${it.network}: ${it.host}", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         if (state.vpn) {
             Text("A VPN is on. If the TV or PC can't reach this phone, turn the VPN off.", color = MaterialTheme.colorScheme.error)
@@ -67,12 +68,14 @@ fun ShareScreen(state: ShareState, actions: ShareActions, modifier: Modifier = M
 
         Panel {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Head(Icons.Rounded.Tv, "Play on TV", if (state.dlnaOn) "On · DLNA" else "Off", state.dlnaOn, state.address != null || state.dlnaOn, actions::dlna)
+                Head(Icons.Rounded.Tv, "Play on TV", status(state.dlnaOn, "DLNA", state), state.dlnaOn, state.reach.isNotEmpty() || state.dlnaOn, actions::dlna)
                 if (state.dlnaOn) {
                     Text("On the Fire Stick, open VLC, then Browse, Local Network, and pick this phone.")
-                    state.playlistUrl?.let {
-                        Text("Not in the list? In VLC on the TV, open Streams and type this address:", style = MaterialTheme.typography.bodyMedium)
-                        Text(it, style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace)
+                    val urls = state.reach.filter { it.playlistUrl != null }
+                    if (urls.isNotEmpty()) Text("Not in the list? In VLC on the TV, open Streams and type this address:", style = MaterialTheme.typography.bodyMedium)
+                    urls.forEach {
+                        if (urls.size > 1) Note("If the TV is on ${theirs(it.network)}")
+                        Text(it.playlistUrl.orEmpty(), style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace)
                     }
                 }
                 Text("Folders the TV can see", style = MaterialTheme.typography.labelLarge)
@@ -94,11 +97,16 @@ fun ShareScreen(state: ShareState, actions: ShareActions, modifier: Modifier = M
 
         Panel {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Head(Icons.Rounded.Computer, "Access from a PC", if (state.ftpOn) "On · FTP" else "Off", state.ftpOn, state.address != null || state.ftpOn, actions::ftp)
-                if (state.ftpOn && state.ftpUrl != null) {
-                    Row(Modifier.fillMaxWidth().clickable(onClick = actions::copyAddress), verticalAlignment = Alignment.CenterVertically) {
-                        Text(state.ftpUrl, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Monospace)
-                        Icon(Icons.Rounded.ContentCopy, "Copy address")
+                Head(Icons.Rounded.Computer, "Access from a PC", status(state.ftpOn, "FTP", state), state.ftpOn, state.reach.isNotEmpty() || state.ftpOn, actions::ftp)
+                val urls = state.reach.filter { it.ftpUrl != null }
+                if (state.ftpOn && urls.isNotEmpty()) {
+                    urls.forEach {
+                        val url = it.ftpUrl.orEmpty()
+                        if (urls.size > 1) Note("If the PC is on ${theirs(it.network)}")
+                        Row(Modifier.fillMaxWidth().clickable { actions.copyAddress(url) }, verticalAlignment = Alignment.CenterVertically) {
+                            Text(url, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Monospace)
+                            Icon(Icons.Rounded.ContentCopy, "Copy address")
+                        }
                     }
                     Text("Type this into the address bar of File Explorer or an FTP program.", style = MaterialTheme.typography.bodyMedium)
                 }
@@ -113,11 +121,23 @@ fun ShareScreen(state: ShareState, actions: ShareActions, modifier: Modifier = M
                         IconButton(onClick = actions::newPassword) { Icon(Icons.Rounded.Refresh, "New password") }
                     }
                 }
+                Text("What the PC can reach", style = MaterialTheme.typography.labelLarge)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val check: @Composable () -> Unit = { Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }
+                    val one = state.ftpFolder
+                    FilterChip(one == null, actions::allFtpFiles, { Text("All files") }, enabled = !state.ftpOn, leadingIcon = if (one == null) check else null)
+                    if (one != null) FilterChip(true, {}, { Text("Only $one") }, enabled = !state.ftpOn, leadingIcon = check)
+                    AssistChip(
+                        onClick = actions::chooseFtpFolder, label = { Text("Choose folder") }, enabled = !state.ftpOn,
+                        leadingIcon = { Icon(Icons.Rounded.Folder, null, Modifier.size(18.dp)) },
+                    )
+                }
+                if (state.ftpOn) Note("Switch this off to change the folder, the password or read only.")
                 Toggle("Read only (the PC can't change anything)", state.readOnly, actions::readOnly, enabled = !state.ftpOn)
                 Note("FTP is not encrypted, so the password and files can be read by others on the network. Use it at home only, and switch it off when done.")
             }
         }
-        Text("Sharing stops if the phone leaves Wi-Fi.", Modifier.padding(bottom = 16.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Sharing follows the phone to another Wi-Fi or its hotspot, and stops after 5 minutes without either. Switch it off before you join a public Wi-Fi.", Modifier.padding(bottom = 16.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (editing) {
         var user by remember { mutableStateOf(state.ftpUser) }
@@ -141,6 +161,15 @@ fun ShareScreen(state: ShareState, actions: ShareActions, modifier: Modifier = M
         )
     }
 }
+
+private fun status(on: Boolean, how: String, state: ShareState) = when {
+    !on -> "Off"
+    state.reach.isEmpty() -> "Waiting for Wi-Fi"
+    else -> "On · $how"
+}
+
+/** The network's name as seen from the other device. */
+private fun theirs(network: String) = if (network == "its hotspot") "this phone's hotspot" else network
 
 @Composable
 private fun Head(icon: ImageVector, title: String, status: String, on: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
