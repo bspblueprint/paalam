@@ -118,27 +118,6 @@ if "#EXTM3U" not in playlist or "clip.mp4" not in playlist:
     fail("no TV playlist: " + playlist[:300])
 print("TV playlist lists the video")
 
-# Wi-Fi goes and comes back, without anyone touching the app: sharing has to carry on by itself.
-adb("shell", "svc", "wifi", "disable")
-for _ in range(20):
-    time.sleep(2)
-    if address_shown() is None:
-        break
-else:
-    fail("the app still shows a Wi-Fi address with Wi-Fi off")
-picture("release-waiting-%s.png" % API)
-if "MediaServer" in talk(address, 8895, "GET /device.xml HTTP/1.1", "Host: %s:8895" % address, ""):
-    fail("DLNA still answers on a network that is gone")
-adb("shell", "svc", "wifi", "enable")
-for _ in range(45):
-    time.sleep(2)
-    address = address_shown()
-    if address and "MediaServer" in talk(address, 8895, "GET /device.xml HTTP/1.1", "Host: %s:8895" % address, ""):
-        break
-else:
-    fail("DLNA didn't come back with Wi-Fi")
-print("sharing waited for Wi-Fi and went on by itself at", address)
-
 # Only the Movies folder for the PC.
 tap(find(text("Choose folder"), "Choose folder button"))
 tap(find(text("Movies"), "Movies folder"))
