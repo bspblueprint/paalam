@@ -10,13 +10,14 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
-import com.bspblueprint.paalam.core.LanAddress
 
 /** Keeps the phone awake and the servers running while another app is in front. It shows a notification with a Stop button. */
 class SharingService : Service() {
@@ -26,7 +27,7 @@ class SharingService : Service() {
     private var network: ConnectivityManager.NetworkCallback? = null
     private val handler = Handler(Looper.getMainLooper())
 
-    private val check = Runnable { (application as PaalamApp).model.networkChanged(LanAddress.find()) }
+    private val check = Runnable { (application as PaalamApp).model.networkChanged() }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -44,31 +45,24 @@ class SharingService : Service() {
             override fun onAvailable(network: Network) = later()
             override fun onLost(network: Network) = later()
             override fun onLinkPropertiesChanged(network: Network, linkProperties: android.net.LinkProperties) = later()
-        }.also { connectivity.registerDefaultNetworkCallback(it) }
+        }
+        // Wi-Fi, even when mobile data is what the phone uses for the internet. Either of the two kinds will do.
+        val lan = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI).addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET).build()
+        network?.let { connectivity.registerNetworkCallback(lan, it) }
     }
 
     private fun later() {
         handler.removeCallbacks(check)
-        handler.postDelayed(check, 1500)
+        handler.postDelayed(check, 500)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Sharing", NotificationManager.IMPORTANCE_LOW))
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val stop = PendingIntent.getService(this, 1, Intent(this, SharingService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
-        val notification = Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_bridge)
-            .setContentTitle(intent?.getStringExtra(TEXT) ?: "Sharing is on")
-            .setContentText("Others on this Wi-Fi can reach the phone.")
-            .setContentIntent(open)
-            .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "Stop sharing", stop).build())
-            .build()
+        val notification = notification(this, intent?.getStringExtra(TEXT) ?: "Sharing is on")
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(1, notification)
         if (intent == null || intent.action == STOP) {
+            // This stops the service too, once the servers are down.
             (application as PaalamApp).model.stopSharing()
-            stopSelf()
         }
         return START_NOT_STICKY
     }
@@ -86,5 +80,24 @@ class SharingService : Service() {
         private const val CHANNEL = "sharing"
         const val TEXT = "text"
         const val STOP = "com.bspblueprint.paalam.STOP"
+
+        private fun notification(context: Context, words: String): Notification {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(NotificationChannel(CHANNEL, "Sharing", NotificationManager.IMPORTANCE_LOW))
+            val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+            val stop = PendingIntent.getService(context, 1, Intent(context, SharingService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
+            return Notification.Builder(context, CHANNEL)
+                .setSmallIcon(R.drawable.ic_bridge)
+                .setContentTitle(words)
+                .setContentText("Others on the same Wi-Fi or hotspot can reach the phone.")
+                .setContentIntent(open)
+                .setOngoing(true)
+                .addAction(Notification.Action.Builder(null, "Stop sharing", stop).build())
+                .build()
+        }
+
+        /** Changes the words of the notification that is already there. */
+        fun say(context: Context, words: String) =
+            (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(1, notification(context, words))
     }
 }

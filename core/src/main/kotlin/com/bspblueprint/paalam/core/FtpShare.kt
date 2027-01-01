@@ -22,9 +22,9 @@ import java.net.InetSocketAddress
 import java.security.MessageDigest
 
 /**
- * The phone as an FTP server, so a PC on the same Wi-Fi can reach its files.
+ * A folder of the phone as an FTP server, so a PC on the same Wi-Fi can reach what is in it and nothing above it.
  *
- * Always needs a password, has no anonymous login, listens on the Wi-Fi address only, turns away
+ * Always needs a password, has no anonymous login, listens on one local network only, turns away
  * anyone outside that network, and allows passive transfers only. FTP itself is not encrypted.
  */
 class FtpShare(
@@ -42,6 +42,7 @@ class FtpShare(
     fun start() {
         require(password.length >= 6) { "The FTP password needs at least 6 characters" }
         require(userName.isNotBlank() && !userName.equals("anonymous", ignoreCase = true)) { "Pick a user name" }
+        require(root.isDirectory) { "The folder for the PC is gone. Choose another one." }
         val factory = FtpServerFactory()
         factory.userManager = SingleUser()
         factory.connectionConfig = ConnectionConfigFactory().apply {

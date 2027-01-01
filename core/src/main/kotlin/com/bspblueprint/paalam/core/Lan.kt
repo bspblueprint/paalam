@@ -4,8 +4,14 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.NetworkInterface
 
-/** The phone's address on Wi-Fi (or its own hotspot), with the size of that network. */
-data class LanAddress(val address: Inet4Address, val prefix: Int, val interfaceName: String) {
+/** One of the phone's addresses on Wi-Fi or its own hotspot, with the size of that network. */
+data class LanAddress(
+    val address: Inet4Address,
+    val prefix: Int,
+    val interfaceName: String,
+    /** Android's number for the interface. A hotspot that was switched off and on again gets a new one. */
+    val interfaceIndex: Int = 0,
+) {
     val host: String get() = address.hostAddress ?: ""
 
     /** True when [peer] is on the same local network. Anything else is refused by both servers. */
@@ -22,21 +28,32 @@ data class LanAddress(val address: Inet4Address, val prefix: Int, val interfaceN
     companion object {
         private val LAN_NAMES = Regex("^(wlan|swlan|ap|eth|en)\\d.*|^(softap|ap_br|br-lan).*")
 
-        /** Wi-Fi, hotspot or Ethernet only: never mobile data or a VPN. Null when the phone is on none of them. */
-        fun find(): LanAddress? {
-            val all = runCatching { NetworkInterface.getNetworkInterfaces()?.toList() }.getOrNull() ?: return null
-            return all.asSequence()
-                .filter { runCatching { it.isUp && !it.isLoopback && !it.isPointToPoint }.getOrDefault(false) }
-                .filter { LAN_NAMES.matches(it.name) }
-                .sortedBy { if (it.name.startsWith("wlan")) 0 else 1 }
-                .flatMap { nic ->
-                    nic.interfaceAddresses.asSequence().mapNotNull { ia ->
-                        val a = ia.address as? Inet4Address ?: return@mapNotNull null
-                        if (!a.isSiteLocalAddress) return@mapNotNull null
-                        LanAddress(a, ia.networkPrefixLength.toInt(), nic.name)
-                    }
+        /** What the phone says about one of its network interfaces. */
+        internal data class Nic(val name: String, val index: Int, val usable: Boolean, val addresses: List<Pair<InetAddress, Int>>)
+
+        /**
+         * Every Wi-Fi, hotspot and Ethernet network the phone is on, joined Wi-Fi first: never mobile data or a VPN.
+         * There are two when the phone is on Wi-Fi and runs its hotspot too, and none when it is on neither.
+         */
+        fun all(): List<LanAddress> = pick(
+            runCatching { NetworkInterface.getNetworkInterfaces()?.toList() }.getOrNull().orEmpty().mapNotNull { nic ->
+                // An interface can vanish while it is being read, when a hotspot is switched off.
+                runCatching {
+                    Nic(
+                        nic.name, nic.index, nic.isUp && !nic.isLoopback && !nic.isPointToPoint,
+                        nic.interfaceAddresses.mapNotNull { a -> a.address?.let { it to a.networkPrefixLength.toInt() } },
+                    )
+                }.getOrNull()
+            },
+        )
+
+        internal fun pick(nics: List<Nic>): List<LanAddress> = nics
+            .filter { it.usable && LAN_NAMES.matches(it.name) }
+            .sortedWith(compareBy({ if (it.name.startsWith("wlan")) 0 else 1 }, { it.name }))
+            .flatMap { nic ->
+                nic.addresses.mapNotNull { (a, prefix) ->
+                    if (a is Inet4Address && a.isSiteLocalAddress) LanAddress(a, prefix, nic.name, nic.index) else null
                 }
-                .firstOrNull()
-        }
+            }
     }
 }

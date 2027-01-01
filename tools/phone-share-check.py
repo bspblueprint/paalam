@@ -87,7 +87,12 @@ adb("shell", "mkdir", "-p", "/sdcard/Movies")
 adb("shell", "echo video > /sdcard/Movies/clip.mp4")
 
 tap(find(text("Share"), "Share tab"))
-address = next((m.group(1) for n in screen() for m in [re.search(r"Wi-Fi: (\d+\.\d+\.\d+\.\d+)", n.get("text", ""))] if m), None)
+
+def address_shown():
+    return next((m.group(1) for n in screen() for m in [re.search(r"Wi-Fi: (\d+\.\d+\.\d+\.\d+)", n.get("text", ""))] if m), None)
+
+
+address = address_shown()
 if not address:
     fail("the app found no Wi-Fi address")
 print("phone address", address)
@@ -113,16 +118,45 @@ if "#EXTM3U" not in playlist or "clip.mp4" not in playlist:
     fail("no TV playlist: " + playlist[:300])
 print("TV playlist lists the video")
 
+# Wi-Fi goes and comes back, without anyone touching the app: sharing has to carry on by itself.
+adb("shell", "svc", "wifi", "disable")
+for _ in range(20):
+    time.sleep(2)
+    if address_shown() is None:
+        break
+else:
+    fail("the app still shows a Wi-Fi address with Wi-Fi off")
+picture("release-waiting-%s.png" % API)
+if "MediaServer" in talk(address, 8895, "GET /device.xml HTTP/1.1", "Host: %s:8895" % address, ""):
+    fail("DLNA still answers on a network that is gone")
+adb("shell", "svc", "wifi", "enable")
+for _ in range(45):
+    time.sleep(2)
+    address = address_shown()
+    if address and "MediaServer" in talk(address, 8895, "GET /device.xml HTTP/1.1", "Host: %s:8895" % address, ""):
+        break
+else:
+    fail("DLNA didn't come back with Wi-Fi")
+print("sharing waited for Wi-Fi and went on by itself at", address)
+
+# Only the Movies folder for the PC.
+tap(find(text("Choose folder"), "Choose folder button"))
+tap(find(text("Movies"), "Movies folder"))
+tap(find(text("Choose"), "Choose button"))
+find(text("Only Movies"), "the chosen folder")
 tap(switch_beside("Access from a PC"))
 time.sleep(3)
 tap(find(lambda n: n.get("content-desc") == "Show password", "Show password button"))
 password = find(lambda n: n.get("text", "").startswith("Password  "), "password").get("text").split()[-1]
 wrong = talk(address, 2121, "USER paalam", "PASS nottheone", "QUIT")
-right = talk(address, 2121, "USER paalam", "PASS " + password, "PWD", "QUIT")
+right = talk(address, 2121, "USER paalam", "PASS " + password, "PWD", "SIZE /clip.mp4", "SIZE /Movies/clip.mp4", "SIZE /../Download/hello.txt", "QUIT")
 if "530" not in wrong or "230" in wrong:
     fail("FTP let a wrong password in: " + wrong[:300])
 if "230" not in right or "257" not in right:
     fail("FTP sign-in didn't work: " + re.sub(password, "***", right)[:300])
+if right.count("213 ") != 1:
+    fail("FTP should reach clip.mp4 in the chosen folder and nothing else: " + re.sub(password, "***", right)[:400])
+print("FTP reaches only the chosen folder")
 print("FTP refused a wrong password and accepted the right one")
 
 adb("shell", "input", "swipe", "500", "1500", "500", "700", "400")
