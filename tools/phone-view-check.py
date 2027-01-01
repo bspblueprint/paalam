@@ -45,6 +45,12 @@ def front():
 def fail(why):
     print("FAILED:", why)
     picture("view-failed-%s.png" % API)
+    import base64
+    subprocess.run(["ffmpeg","-y","-v","error","-i","view-failed-%s.png" % API,"-vf","scale=640:-1","f.jpg"])
+    print("JPG", base64.b64encode(open("f.jpg","rb").read()).decode())
+    print("SESSION", adb("shell","dumpsys","window","windows")[:200])
+    print("FOCUS", [l for l in adb("shell","dumpsys","window").splitlines() if "mCurrentFocus" in l or "mFocusedApp" in l])
+    print("LOG", "\n".join(l for l in adb("logcat","-d").splitlines() if re.search("ExoPlayer|MediaCodec|CCodec|ANR|Codec2|InputDispatcher|AudioTrack|AudioFlinger|PlayerActivity|lowmemory", l))[-9000:])
     print("in front:", front())
     adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
     print("on screen:", re.findall(r'(?:text|content-desc)="([^"]+)"', adb("exec-out", "cat", "/sdcard/ui.xml")))
