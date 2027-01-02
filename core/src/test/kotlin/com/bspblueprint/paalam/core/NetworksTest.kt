@@ -46,6 +46,21 @@ class NetworksTest {
         assertTrue(LanAddress.pick(listOf(nic("wlan0", "8.8.4.4"), nic("wlan0", "192.168.1.2", usable = false), nic("wlan0", "fe80::1"))).isEmpty())
     }
 
+    @Test fun theWifiThatWasLeftIsNotShownButTheHotspotIs() {
+        val old = lan("10.0.0.7", "wlan1", 2)
+        val joined = setOf("wlan0", "wlan1")
+        assertEquals(listOf(wifi, hotspot), LanAddress.withoutOldWifi(listOf(wifi, old, hotspot), joined, wifi.host))
+        // On some phones the hotspot is called wlan1 too. It isn't a joined Wi-Fi, so it stays.
+        val wlanHotspot = lan("10.233.250.39", "wlan1", 2)
+        assertEquals(listOf(wifi, wlanHotspot), LanAddress.withoutOldWifi(listOf(wifi, wlanHotspot), setOf("wlan0"), wifi.host))
+    }
+
+    @Test fun nothingIsLeftOutWhenTheWifiInUseIsUnknown() {
+        val both = listOf(wifi, lan("10.0.0.7", "wlan1", 2))
+        assertEquals(both, LanAddress.withoutOldWifi(both, setOf("wlan0", "wlan1"), null))
+        assertEquals(both, LanAddress.withoutOldWifi(both, setOf("wlan0", "wlan1"), "0.0.0.0"))
+    }
+
     /** Stands in for a server: remembers what was started and stopped. */
     private class Log {
         val lines = mutableListOf<String>()
