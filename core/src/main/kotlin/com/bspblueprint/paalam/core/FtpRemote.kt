@@ -89,6 +89,11 @@ class FtpRemote(site: FtpSite) : RemoteFiles(site) {
         }
     }
 
+    // Closes the sockets. Logging out politely would wait for the busy line.
+    override fun cut() {
+        runCatching { client.disconnect() }
+    }
+
     private fun fail(message: String): Nothing {
         val reply = client.replyString?.trim().orEmpty()
         throw IOException(if (reply.isEmpty()) message else "$message ($reply)")

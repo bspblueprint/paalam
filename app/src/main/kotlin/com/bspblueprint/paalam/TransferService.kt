@@ -36,7 +36,14 @@ class TransferService : Service() {
         wifi = (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "paalam:transfers")
             .apply { setReferenceCounted(false); acquire() }
         network = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) = controller.networkIsBack()
+            private var used: Network? = null
+
+            override fun onAvailable(network: Network) {
+                // The first call only tells which network the phone is on already.
+                val moved = used != null && used != network
+                used = network
+                if (moved) controller.networkChanged() else controller.networkIsBack()
+            }
         }.also { (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).registerDefaultNetworkCallback(it) }
     }
 

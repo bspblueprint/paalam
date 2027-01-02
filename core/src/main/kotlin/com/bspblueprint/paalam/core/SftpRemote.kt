@@ -20,7 +20,7 @@ import java.util.Base64
  * if it is ever different, something else is answering in its place, and nothing is sent to it.
  */
 class SftpRemote(site: FtpSite) : RemoteFiles(site) {
-    private var session: Session? = null
+    @Volatile private var session: Session? = null
     private var channel: ChannelSftp? = null
     private var seen = site.hostKey
     override val hostKey: String get() = seen
@@ -141,6 +141,10 @@ class SftpRemote(site: FtpSite) : RemoteFiles(site) {
         channel = null
         session?.disconnect()
         session = null
+    }
+
+    override fun cut() {
+        session?.disconnect()
     }
 
     companion object {

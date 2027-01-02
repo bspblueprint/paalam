@@ -60,6 +60,8 @@ class TransferController(private val model: AppModel) : TransferActions {
 
     fun networkIsBack() = queue.wake()
 
+    fun networkChanged() = queue.networkChanged()
+
     fun download(site: FtpSite, items: List<Entry>) = whenLoaded { queue.download(site, items, Phone.downloads) }
 
     fun upload(site: FtpSite, files: List<File>, remoteDir: String) = whenLoaded { queue.upload(site, files, remoteDir) }

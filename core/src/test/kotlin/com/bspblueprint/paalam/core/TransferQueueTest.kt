@@ -39,6 +39,9 @@ private class PretendServer(val root: File) {
     /** The line breaks after this many more bytes; -1 is never. */
     @Volatile var breakAfter = -1L
     @Volatile var isOff = false
+    /** Nothing comes any more, and nothing says so: what a phone sees when its Wi-Fi goes. */
+    @Volatile var isSilent = false
+    @Volatile var isCut = false
     @Volatile var isSlow = false
     @Volatile var refuses = false
     @Volatile var canSkip = true
@@ -47,6 +50,8 @@ private class PretendServer(val root: File) {
 
     fun count(n: Int) {
         if (isSlow) Thread.sleep(3)
+        while (isSilent && !isCut) Thread.sleep(5)
+        if (isCut) throw IOException("the line was cut")
         if (isOff) throw IOException("the line is dead")
         if (breakAfter >= 0) {
             breakAfter -= n
@@ -69,10 +74,12 @@ private class PretendRemote(private val server: PretendServer) : RemoteFiles(Ftp
         server.visits++
         if (server.refuses) throw Refused("Wrong user name or password")
         if (server.isOff) throw IOException("no answer")
+        server.isCut = false
         open = true
     }
 
     override fun close() { open = false }
+    override fun cut() { server.isCut = true }
     override fun home() = "/"
     override fun entries(path: String) = file(path).listFiles()!!.map { Entry(join(path, it.name), it.name, it.isDirectory, it.length(), it.lastModified()) }
     override fun makeFolder(path: String) { if (!file(path).mkdir()) throw IOException("no folder") }
@@ -298,6 +305,26 @@ class TransferQueueTest {
         patient.wake()
         patient.settle(10)
         assertEquals("a", File(phone, "a (1).txt").readText())
+    }
+
+    @Test fun aDeadLineIsCutWhenThePhoneMovesToAnotherNetwork() {
+        val server = nas().apply { isSlow = true }
+        val bytes = Random(8).nextBytes(5_000_000)
+        val film = File(server.root, "film.bin").apply { writeBytes(bytes) }
+        val phone = tmp.newFolder("phone")
+        val q = queue(server)
+        q.download(site, listOf(entry(film)), phone)
+        waitFor("the first bytes") { (q.now.running?.done ?: 0) > 500_000 }
+        server.isSilent = true
+        Thread.sleep(100)
+        server.isSilent = false
+        server.isCut = false
+        server.isSilent = true
+        q.networkChanged()
+        server.isSilent = false
+        q.settle(10)
+        assertArrayEquals(bytes, File(phone, "film.bin").readBytes())
+        assertEquals(2, server.visits)
     }
 
     @Test fun namesFromTheServerCannotLeaveTheFolder() {

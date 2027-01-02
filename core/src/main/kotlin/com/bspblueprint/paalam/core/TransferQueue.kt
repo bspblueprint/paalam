@@ -78,7 +78,7 @@ class TransferQueue(
     private var nudged = false
 
     // These belong to the worker alone.
-    private var server: RemoteFiles? = null
+    @Volatile private var server: RemoteFiles? = null
     private var serverId: String? = null
     private val names = HashMap<String, Names>()
 
@@ -141,6 +141,12 @@ class TransferQueue(
         items = items.map { if (it.state == TransferState.FAILED && it.isLost) it.copy(state = TransferState.WAITING, error = null, isLost = false) else it }
         tell()
         go()
+    }
+
+    /** The phone moved to another network. The old line is dead, though it may take a minute to show, so it is cut. */
+    fun networkChanged() {
+        server?.cut()
+        wake()
     }
 
     fun retry(id: Long) = synchronized(lock) {

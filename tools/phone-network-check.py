@@ -164,6 +164,9 @@ def wait_done(name):
                 fail("%s arrived, but is different" % name)
             return
         time.sleep(1)
+    print("network now:", adb("shell", "ip -4 addr show; dumpsys connectivity | grep -i 'default network'; ping -c 2 -W 3 %s" % HOST))
+    print("it says:", re.findall(r"android\.(?:title|text)=.*", adb("shell", "dumpsys", "notification", "--noredact")))
+    print("log:", adb("logcat", "-d", "--pid", adb("shell", "pidof", APP).strip() or "1")[-3000:])
     fail("%s didn't arrive; half-made: %s" % (name, half()))
 
 
@@ -182,6 +185,16 @@ time.sleep(3)
 at_break = half()
 time.sleep(5)
 adb("shell", "svc", "wifi", "enable")
+# A virtual phone's Wi-Fi sometimes stays away. That is not the app's doing, so wake it up before going on.
+for turn in range(40):
+    if re.search(r"Wifi is connected|mNetworkInfo.*CONNECTED/CONNECTED", adb("shell", "cmd wifi status; dumpsys wifi | grep mNetworkInfo")):
+        break
+    time.sleep(2)
+    if turn in (12, 26):
+        print("the virtual phone's Wi-Fi stayed away; switching it off and on")
+        adb("shell", "svc", "wifi", "disable")
+        time.sleep(3)
+        adb("shell", "svc", "wifi", "enable")
 if not at_break:
     fail("it was done before the network broke, so this proves nothing: make the file longer")
 wait_done("long.bin")

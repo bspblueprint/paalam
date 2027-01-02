@@ -369,7 +369,14 @@ make("-f", "lavfi", "-i", "testsrc2=size=1600x1200", "-frames:v", "1", "many.jpg
 adb("shell", "mkdir", "-p", "/sdcard/DCIM/Many")
 adb("push", "many.jpg", "/sdcard/DCIM/Many/p0.jpg")
 run("adb", "shell", "cd /sdcard/DCIM/Many; i=1; while [ $i -lt 2000 ]; do cp p0.jpg p$i.jpg; i=$((i+1)); done", timeout=900)
-run("adb", "shell", "content call --method scan_volume --uri content://media --arg external_primary", timeout=900)
+for _ in range(6):
+    run("adb", "shell", "content call --method scan_volume --uri content://media --arg external_primary", timeout=900)
+    # Android may still be busy with its list. The app can only show what is on it.
+    known = adb("shell", "content query --uri content://media/external/images/media --projection _id").count("_id=")
+    if known >= 2000:
+        break
+    print("Android's own list has %d pictures so far" % known)
+    time.sleep(10)
 adb("shell", "am", "force-stop", APP)
 adb("logcat", "-c")
 adb("shell", "am", "start", "-W", "-n", APP + "/.MainActivity")

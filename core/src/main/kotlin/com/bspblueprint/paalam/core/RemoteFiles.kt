@@ -51,6 +51,12 @@ abstract class RemoteFiles(protected val site: FtpSite) {
 
     abstract fun close()
 
+    /**
+     * Cuts the line at once, from any thread, even in the middle of a transfer, which then fails.
+     * Ways of connecting that can't do this notice a dead line by themselves, after half a minute or so.
+     */
+    open fun cut() = Unit
+
     /** The folder to show first. */
     abstract fun home(): String
 
