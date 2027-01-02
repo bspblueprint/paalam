@@ -166,9 +166,9 @@ jobs:
           adb logcat -d -s AndroidRuntime > crash.txt
           if grep -q "FATAL EXCEPTION" crash.txt; then exit 1; fi
           test -n "$(adb shell pidof $p)"
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg zbar-tools > /dev/null
           python3 tools/phone-share-check.py ${{ matrix.api }} 2>&1 | tee result.txt
           # play a video in the built-in player, then make it smaller
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
           python3 tools/phone-video-check.py ${{ matrix.api }} 2>&1 | tee result.txt
           # open files on this computer over SMB, SFTP and NFS
           sudo bash tools/test-servers.sh

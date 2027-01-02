@@ -23,6 +23,7 @@ private const val DLNA_FLAGS = "01700000000000000000000000000000"
 
 /**
  * A small DLNA (UPnP AV) media server. VLC on a TV finds it under Browse > Local Network.
+ * The same folders are there as web pages too, for anything with a browser.
  *
  * DLNA has no passwords: anyone on the same network can browse the shared folders while this is on.
  * It only reads, and only answers devices on the same network.
@@ -34,6 +35,8 @@ class DlnaServer(
     private val udn: String = "uuid:" + UUID.nameUUIDFromBytes("paalam:$friendlyName".toByteArray()),
     private val requestedPort: Int = 8895,
     private val announce: Boolean = true,
+    /** Gives a small JPEG or PNG of a picture or video, for the web pages. */
+    private val small: (File) -> ByteArray? = { null },
 ) {
     private var socket: ServerSocket? = null
     private var pool: ExecutorService? = null
@@ -49,6 +52,8 @@ class DlnaServer(
      * (some never can) opens this address instead.
      */
     val playlistUrl: String get() = "$baseUrl/tv.m3u"
+
+    private val pages = WebPages(library, friendlyName) { baseUrl }
 
     fun start() {
         val s = ServerSocket()
@@ -180,9 +185,48 @@ class DlnaServer(
             r.path == "/cds.xml" -> send(out, 200, "OK", xml, CDS_XML, head = head)
             r.path == "/cms.xml" -> send(out, 200, "OK", xml, CMS_XML, head = head)
             r.path.startsWith("/media/") -> media(r, out)
-            else -> send(out, 404, "Not Found")
+            else -> web(r, out, head)
         }
     }
+
+    private fun web(r: Request, out: OutputStream, head: Boolean) {
+        val html = "text/html; charset=utf-8"
+        // Everything a page needs is in it, and it can't be put inside another site's page.
+        val rules = listOf(WebPages.RULES, "X-Content-Type-Options: nosniff", "Referrer-Policy: no-referrer", "Cache-Control: no-store")
+        val id = r.path.substringAfterLast('/').takeWhile { it.isDigit() }
+        fun page(body: String?) =
+            if (body != null) send(out, 200, "OK", html, body, rules, head) else send(out, 404, "Not Found", html, pages.gone(), rules, head)
+        when {
+            r.path == "/" -> page(pages.folder("0"))
+            r.path.startsWith("/open/") -> page(pages.folder(id))
+            r.path.startsWith("/play/") -> page(pages.player(id, r.headers["user-agent"].orEmpty()))
+            r.path.startsWith("/save/") -> media(r, out, save = true)
+            r.path.startsWith("/list/") -> {
+                val n = library.node(id)?.takeIf { !it.isFolder }
+                val file = n?.file
+                if (n == null || file == null) page(null)
+                else send(out, 200, "OK", "audio/x-mpegurl; charset=utf-8", "#EXTM3U\n${entry(n.title, n, file)}", listOf("Content-Disposition: attachment; filename=\"play.m3u\""), head)
+            }
+            r.path.startsWith("/words/") -> pages.words(id)?.let { send(out, 200, "OK", "text/vtt; charset=utf-8", it, head = head) } ?: page(null)
+            r.path.startsWith("/small/") -> small(id, out, head)
+            else -> page(null)
+        }
+    }
+
+    private fun small(id: String, out: OutputStream, head: Boolean) {
+        val file = library.node(id)?.takeIf { !it.isFolder }?.file
+        val bytes = file?.let { runCatching { small(it) }.getOrNull() }
+        if (bytes == null || bytes.size < 4) {
+            send(out, 404, "Not Found", head = head)
+            return
+        }
+        val type = if (bytes[0] == 0x89.toByte()) "image/png" else "image/jpeg"
+        // The address holds the file's date, so a browser may keep it.
+        out.write("HTTP/1.1 200 OK\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nCache-Control: max-age=86400\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n".toByteArray())
+        if (!head) out.write(bytes)
+    }
+
+    private fun entry(title: String, n: MediaNode, file: File) = "#EXTINF:-1,${title.map { if (it < ' ') ' ' else it }.joinToString("")}\n${mediaUrl(n, file)}\n"
 
     private fun playlist(): String = buildString {
         append("#EXTM3U\n")
@@ -194,8 +238,7 @@ class DlnaServer(
                 if (n.isFolder) {
                     if (depth < 8) add(n.id, "$prefix${n.title} / ", depth + 1)
                 } else {
-                    val title = "$prefix${n.title}".map { if (it < ' ') ' ' else it }.joinToString("")
-                    append("#EXTINF:-1,$title\n${mediaUrl(n, file)}\n")
+                    append(entry("$prefix${n.title}", n, file))
                     left--
                 }
             }
@@ -205,8 +248,8 @@ class DlnaServer(
 
     private fun mediaUrl(n: MediaNode, file: File) = "$baseUrl/media/${n.id}.${extensionOf(file.name).filter { it.isLetterOrDigit() }}"
 
-    private fun media(r: Request, out: OutputStream) {
-        val id = r.path.removePrefix("/media/").substringBefore('.')
+    private fun media(r: Request, out: OutputStream, save: Boolean = false) {
+        val id = r.path.substringAfter('/').substringAfter('/').substringBefore('.')
         val file = library.node(id)?.takeIf { !it.isFolder }?.file
         if (file == null || !file.isFile) {
             send(out, 404, "Not Found")
@@ -240,6 +283,7 @@ class DlnaServer(
             append("Content-Length: $length\r\n")
             if (partial) append("Content-Range: bytes $from-$to/$size\r\n")
             append("Accept-Ranges: bytes\r\n")
+            if (save) append("Content-Disposition: attachment; filename*=UTF-8''${WebPages.encode(file.name)}\r\n")
             append("transferMode.dlna.org: ${if (mimeOf(file.name).startsWith("image/")) "Interactive" else "Streaming"}\r\n")
             append("contentFeatures.dlna.org: DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=$DLNA_FLAGS\r\n")
             append("Server: Android UPnP/1.0 Paalam/1.0\r\n")
@@ -332,17 +376,6 @@ class DlnaServer(
     private fun fault(out: OutputStream, code: Int, text: String) {
         val body = "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns=\"urn:schemas-upnp-org:control-1-0\"><errorCode>$code</errorCode><errorDescription>$text</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>"
         send(out, 500, "Internal Server Error", "text/xml; charset=\"utf-8\"", body)
-    }
-
-    private fun escape(s: String): String = buildString {
-        for (c in s) when (c) {
-            '&' -> append("&amp;")
-            '<' -> append("&lt;")
-            '>' -> append("&gt;")
-            '"' -> append("&quot;")
-            '\'' -> append("&apos;")
-            else -> if (c >= ' ' || c == '\t' || c == '\n') append(c)
-        }
     }
 
     private fun deviceXml(): String = "<?xml version=\"1.0\" encoding=\"utf-8\"?>" +

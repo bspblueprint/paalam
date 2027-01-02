@@ -2,6 +2,8 @@
 
 package com.bspblueprint.paalam.ui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -41,9 +44,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.bspblueprint.paalam.core.QrCode
 
 @Composable
 fun ShareScreen(state: ShareState, actions: ShareActions, modifier: Modifier = Modifier) {
@@ -68,7 +78,7 @@ fun ShareScreen(state: ShareState, actions: ShareActions, modifier: Modifier = M
 
         Panel {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Head(Icons.Rounded.Tv, "Play on TV", status(state.dlnaOn, "DLNA", state), state.dlnaOn, state.reach.isNotEmpty() || state.dlnaOn, actions::dlna)
+                Head(Icons.Rounded.Tv, "Play on TV or in a browser", status(state.dlnaOn, "DLNA", state), state.dlnaOn, state.reach.isNotEmpty() || state.dlnaOn, actions::dlna)
                 if (state.dlnaOn) {
                     Text("On the Fire Stick, open VLC, then Browse, Local Network, and pick this phone.")
                     val urls = state.reach.filter { it.playlistUrl != null }
@@ -77,8 +87,18 @@ fun ShareScreen(state: ShareState, actions: ShareActions, modifier: Modifier = M
                         if (urls.size > 1) Note("If the TV is on ${theirs(it.network)}")
                         Text(it.playlistUrl.orEmpty(), style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace)
                     }
+                    if (urls.isNotEmpty()) Text("On another phone, a tablet or a PC: scan this with the camera, or open the address in a browser. No app is needed.")
+                    urls.forEach {
+                        val url = it.webUrl.orEmpty()
+                        if (urls.size > 1) Note("If it is on ${theirs(it.network)}")
+                        QrPicture(url)
+                        Row(Modifier.fillMaxWidth().clickable { actions.copyAddress(url) }, verticalAlignment = Alignment.CenterVertically) {
+                            Text(url, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace)
+                            Icon(Icons.Rounded.ContentCopy, "Copy web address")
+                        }
+                    }
                 }
-                Text("Folders the TV can see", style = MaterialTheme.typography.labelLarge)
+                Text("Folders the TV and browsers can see", style = MaterialTheme.typography.labelLarge)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     state.folders.forEach { f ->
                         FilterChip(
@@ -91,7 +111,7 @@ fun ShareScreen(state: ShareState, actions: ShareActions, modifier: Modifier = M
                     AssistChip(onClick = actions::addFolder, label = { Text("Add") }, leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)) })
                 }
                 Toggle("Include photos", state.photos, actions::photos)
-                Note("DLNA has no password: anyone on this Wi-Fi can play what these folders hold while it is on.")
+                Note("There is no password: anyone on this Wi-Fi can play and download what these folders hold while it is on.")
             }
         }
 
@@ -159,6 +179,22 @@ fun ShareScreen(state: ShareState, actions: ShareActions, modifier: Modifier = M
             },
             dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/** Dark on white whatever the theme, as some cameras can't read it the other way round. */
+@Composable
+private fun QrPicture(url: String) {
+    val code = remember(url) { QrCode.of(url) } ?: return
+    Canvas(Modifier.size(200.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).semantics { contentDescription = "QR code for $url" }) {
+        // Four empty squares on every side belong to the code.
+        val square = size.width / (code.size + 8)
+        code.cells.forEachIndexed { y, row ->
+            row.forEachIndexed { x, dark ->
+                // A little overlap, so that no thin light lines show between squares.
+                if (dark) drawRect(Color.Black, Offset((x + 4) * square, (y + 4) * square), Size(square + 0.5f, square + 0.5f))
+            }
+        }
     }
 }
 
