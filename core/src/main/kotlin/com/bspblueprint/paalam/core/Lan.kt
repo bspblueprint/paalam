@@ -47,6 +47,16 @@ data class LanAddress(
             },
         )
 
+        /**
+         * [all] without a Wi-Fi the phone is leaving. After a change of Wi-Fi, newer phones hold on to the old one for a while.
+         * [joinedWifi] has the interfaces of joined Wi-Fi networks, and [current] is the address on the one in use.
+         * When that one isn't among them, nothing is left out.
+         */
+        fun withoutOldWifi(all: List<LanAddress>, joinedWifi: Set<String>, current: String?): List<LanAddress> {
+            if (all.none { it.interfaceName in joinedWifi && it.host == current }) return all
+            return all.filter { it.interfaceName !in joinedWifi || it.host == current }
+        }
+
         internal fun pick(nics: List<Nic>): List<LanAddress> = nics
             .filter { it.usable && LAN_NAMES.matches(it.name) }
             .sortedWith(compareBy({ if (it.name.startsWith("wlan")) 0 else 1 }, { it.name }))

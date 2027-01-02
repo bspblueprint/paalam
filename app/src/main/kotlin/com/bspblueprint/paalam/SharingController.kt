@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Environment
 import android.os.SystemClock
@@ -67,7 +68,7 @@ class SharingController(private val model: AppModel) : ShareActions {
 
     fun refresh() {
         state = state.copy(
-            reach = reach(LanAddress.all()), folders = folders(), photos = store.photos,
+            reach = reach(lans()), folders = folders(), photos = store.photos,
             readOnly = store.readOnly, ftpUser = store.ftpUser, ftpPassword = store.ftpPassword,
             ftpFolder = store.ftpFolder?.let { File(it).name },
             dlnaOn = dlna != null, ftpOn = ftp != null, vpn = vpnOn(),
@@ -87,11 +88,33 @@ class SharingController(private val model: AppModel) : ShareActions {
         }
     }
 
-    /** The interfaces of networks the phone has joined. Android doesn't list the phone's own hotspot among them. */
-    @Suppress("DEPRECATION")
+    /** The local networks to share on: the Wi-Fi in use, the phone's hotspot and a cable. */
+    private fun lans(): List<LanAddress> = LanAddress.withoutOldWifi(LanAddress.all(), joined(), wifiAddress())
+
+    /**
+     * The interfaces of networks the phone has joined, so not its own hotspot. Newer Androids list the hotspot
+     * among the networks too, as a local one. Unlike a joined network it has no router to send things on to.
+     */
+    @Suppress("DEPRECATION", "WrongConstant")
     private fun joined(): Set<String> {
         val connectivity = model.app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        return connectivity.allNetworks.mapNotNull { connectivity.getLinkProperties(it)?.interfaceName }.toSet()
+        val wifi = wifiAddress()
+        return connectivity.allNetworks.mapNotNull { network ->
+            val link = connectivity.getLinkProperties(network) ?: return@mapNotNull null
+            val own = connectivity.getNetworkCapabilities(network)?.hasCapability(LOCAL_NETWORK) == true
+            // A Wi-Fi can lack a router as well, but then it is still the one the phone says it is on.
+            val joined = link.routes.any { it.isDefaultRoute } || link.linkAddresses.any { it.address.hostAddress == wifi }
+            link.interfaceName.takeIf { joined && !own }
+        }.toSet()
+    }
+
+    /** The phone's address on the Wi-Fi it uses now, or null without one. */
+    @Suppress("DEPRECATION")
+    private fun wifiAddress(): String? {
+        val wifi = model.app.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        val ip = runCatching { wifi.connectionInfo?.ipAddress }.getOrNull() ?: 0
+        // The lowest byte comes first.
+        return if (ip == 0) null else (0..3).joinToString(".") { (ip shr (8 * it) and 0xff).toString() }
     }
 
     @Suppress("DEPRECATION")
@@ -174,11 +197,11 @@ class SharingController(private val model: AppModel) : ShareActions {
 
     /** One network that works is enough; the others are tried again by [watch]. */
     private fun begin(servers: PerNetwork<*>) {
-        val failure = servers.update(LanAddress.all())
+        val failure = servers.update(lans())
         if (failure != null && servers.servers.isEmpty()) throw failure
     }
 
-    private fun needNetwork() = check(LanAddress.all().isNotEmpty()) { "Join a Wi-Fi network or switch on the hotspot first." }
+    private fun needNetwork() = check(lans().isNotEmpty()) { "Join a Wi-Fi network or switch on the hotspot first." }
 
     private fun stopServers() {
         dlna?.stop()
@@ -296,11 +319,11 @@ class SharingController(private val model: AppModel) : ShareActions {
 
     private suspend fun look() {
         fun behind(now: List<LanAddress>) = dlna?.isBehind(now) == true || ftp?.isBehind(now) == true
-        var now = withContext(Dispatchers.IO) { LanAddress.all() }
+        var now = withContext(Dispatchers.IO) { lans() }
         if (behind(now)) {
             // Wi-Fi often drops for a moment. Look again before cutting off a film for it.
             delay(1500)
-            now = withContext(Dispatchers.IO) { LanAddress.all() }
+            now = withContext(Dispatchers.IO) { lans() }
         }
         when {
             behind(now) -> lock.withLock {
@@ -311,7 +334,7 @@ class SharingController(private val model: AppModel) : ShareActions {
                 refresh()
                 service()
             }
-            now.map { it.host } != state.reach.map { it.host } -> refresh()
+            reach(now) != state.reach -> refresh()
         }
         if (!on || now.isNotEmpty()) {
             lostAt = null
@@ -349,6 +372,8 @@ class SharingController(private val model: AppModel) : ShareActions {
 
     private companion object {
         const val LOOK_EVERY = 5_000L
+        /** NetworkCapabilities.NET_CAPABILITY_LOCAL_NETWORK, which apps can't name yet. Older Androids answer no. */
+        const val LOCAL_NETWORK = 36
         const val WAIT_FOR_NETWORK = 5 * 60_000L
     }
 }
