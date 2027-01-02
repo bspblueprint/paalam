@@ -24,6 +24,7 @@ import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import com.bspblueprint.paalam.AppModel
+import com.bspblueprint.paalam.core.ShrinkLevel
 import com.bspblueprint.paalam.core.ShrinkPlan
 import com.bspblueprint.paalam.core.VideoInfo
 import com.bspblueprint.paalam.core.VideoPlan
@@ -44,6 +45,8 @@ import kotlin.math.abs
 class Shrinker(private val model: AppModel) {
     private class Item(val source: File, val info: VideoInfo, val plan: ShrinkPlan)
 
+    private class Read(val file: File, val info: VideoInfo, val hevc: Boolean)
+
     var ask by mutableStateOf<ShrinkAsk?>(null)
         private set
     var job by mutableStateOf<JobState?>(null)
@@ -51,6 +54,8 @@ class Shrinker(private val model: AppModel) {
 
     private var proposed: List<Item> = emptyList()
     private var reading: Job? = null
+    private var asked: List<File> = emptyList()
+    private var read: List<Read> = emptyList()
     private val queue = ArrayDeque<Item>()
     private var current: Item? = null
     private var transformer: Transformer? = null
@@ -69,20 +74,36 @@ class Shrinker(private val model: AppModel) {
         reading?.cancel()
         ask = ShrinkAsk("Make smaller", emptyList(), "Reading the video…", canStart = false, reading = true)
         reading = model.scope.launch {
-            val items = withContext(Dispatchers.IO) {
+            asked = files
+            read = withContext(Dispatchers.IO) {
                 files.mapNotNull { file ->
-                    val info = runCatching { read(file) }.getOrNull() ?: return@mapNotNull null
-                    VideoPlan.plan(info, hevcEncoder(info.width, info.height))?.let { Item(file, info, it) }
+                    runCatching { read(file) }.getOrNull()?.let { Read(file, it, hevcEncoder(it.width, it.height)) }
                 }
             }
-            show(files, items)
+            // The best quality that still saves something worthwhile.
+            show(ShrinkLevel.values().firstOrNull { worthwhile(it).isNotEmpty() } ?: ShrinkLevel.BEST)
         }
     }
 
-    private fun show(files: List<File>, items: List<Item>) {
+    private fun items(level: ShrinkLevel) = read.mapNotNull { r -> VideoPlan.plan(r.info, r.hevc, level)?.let { Item(r.file, r.info, it) } }
+
+    private fun worthwhile(level: ShrinkLevel) = items(level).filter { it.plan.worthIt }
+
+    /** The person picked another quality in the question. */
+    fun choose(level: Int) {
+        if (ask != null) show(ShrinkLevel.values()[level])
+    }
+
+    private fun show(level: ShrinkLevel) {
+        val files = asked
+        val items = items(level)
         val worth = items.filter { it.plan.worthIt }
         proposed = worth
         val title = if (files.size == 1) files[0].name else "${files.size} videos"
+        if (items.isNotEmpty() && worth.isEmpty() && ShrinkLevel.values().any { worthwhile(it).isNotEmpty() }) {
+            ask = ShrinkAsk(title, emptyList(), "At this quality it would hardly get smaller.", canStart = false, choices = ShrinkLevel.values().map { it.label }, chosen = level.ordinal)
+            return
+        }
         if (worth.isEmpty()) {
             val why = if (items.isEmpty()) "Paalam couldn't read this video." else "Already small for its picture size. Making it smaller would make it look worse."
             ask = ShrinkAsk(title, emptyList(), why, canStart = false)
@@ -99,8 +120,8 @@ class Shrinker(private val model: AppModel) {
         if (files.size > worth.size) lines += "Left as they are" to "${files.size - worth.size}"
         ask = ShrinkAsk(
             title, lines,
-            "Same picture size, made to look the same. Your original stays. A long video can take several minutes.",
-            canStart = true,
+            "Same picture size and sound. Your original stays. A long video can take several minutes.",
+            canStart = true, choices = ShrinkLevel.values().map { it.label }, chosen = level.ordinal,
         )
     }
 

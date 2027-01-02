@@ -13,8 +13,6 @@ import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
-import android.view.WindowInsets
-import android.view.WindowInsetsController
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -31,6 +29,7 @@ class PictureActivity : Activity() {
     private lateinit var title: TextView
     private lateinit var trouble: TextView
     private lateinit var buttons: LinearLayout
+    private lateinit var edit: TextView
     private var paths: List<String> = emptyList()
     private var index = 0
     private val reader = Executors.newSingleThreadExecutor()
@@ -53,6 +52,8 @@ class PictureActivity : Activity() {
         }
         buttons = LinearLayout(this).apply {
             gravity = Gravity.CENTER
+            edit = button("Edit") { EditActivity.open(this@PictureActivity, current().path) }
+            addView(edit)
             addView(button("Share") { Phone.share(this@PictureActivity, listOf(current())) })
             addView(button("Open with") { Phone.open(this@PictureActivity, current()) })
         }
@@ -99,6 +100,7 @@ class PictureActivity : Activity() {
         val at = index
         val file = current()
         title.text = if (paths.size > 1) "${file.name}  ·  ${at + 1} of ${paths.size}" else file.name
+        edit.visibility = if (PictureMaker.canEdit(file.name)) View.VISIBLE else View.GONE
         trouble.visibility = View.GONE
         picture.show(null)
         reader.execute {
@@ -140,21 +142,6 @@ class PictureActivity : Activity() {
         val to = if (title.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         title.visibility = to
         buttons.visibility = to
-    }
-
-    private fun hideBars() {
-        if (Build.VERSION.SDK_INT >= 30) {
-            window.setDecorFitsSystemWindows(false)
-            window.insetsController?.let {
-                it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                it.hide(WindowInsets.Type.systemBars())
-            }
-        } else {
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

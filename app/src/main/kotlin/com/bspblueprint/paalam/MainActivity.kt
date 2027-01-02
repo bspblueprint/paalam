@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             PaalamTheme {
-                CompositionLocalProvider(LocalThumbnails provides { entry -> Phone.thumbnail(entry) }) { App() }
+                CompositionLocalProvider(LocalThumbnails provides { entry -> Phone.thumbnail(applicationContext, entry) }) { App() }
             }
         }
     }
@@ -117,6 +117,6 @@ class MainActivity : ComponentActivity() {
                 Tab.SETTINGS -> SettingsScreen(m.settings, m, modifier)
             }
         }
-        m.shrinker.ask?.let { ShrinkDialog(it, m.shrinker::dismiss, m.shrinker::start) }
+        m.shrinker.ask?.let { ShrinkDialog(it, m.shrinker::dismiss, m.shrinker::start, m.shrinker::choose) }
     }
 }

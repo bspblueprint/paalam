@@ -14,6 +14,7 @@ class Shrinker(model: AppModel) {
     val job: JobState? = null
     fun propose(files: List<java.io.File>) {}
     fun dismiss() {}
+    fun choose(level: Int) {}
     fun start() {}
     fun stop() {}
 }

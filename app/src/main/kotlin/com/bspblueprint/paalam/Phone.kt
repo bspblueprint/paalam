@@ -26,6 +26,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.security.MessageDigest
 
 /** The parts that only Android can do: storages, lists by kind, small pictures, opening and sharing files. */
 object Phone {
@@ -51,18 +52,25 @@ object Phone {
         }
     }
 
-    /** Every file of the kinds on the home screen, from the list Android already keeps. */
-    fun allFiles(context: Context): List<Entry> {
+    /** Every file of the kinds on the home screen, or of one kind, from the list Android already keeps. */
+    fun allFiles(context: Context, only: Kind? = null): List<Entry> {
+        val type = when (only) {
+            Kind.IMAGE -> MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE
+            Kind.VIDEO -> MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
+            Kind.AUDIO -> MediaStore.Files.FileColumns.MEDIA_TYPE_AUDIO
+            else -> null
+        }
+        val which = type?.let { "${MediaStore.Files.FileColumns.MEDIA_TYPE}=$it" }
         @Suppress("DEPRECATION")
         val columns = arrayOf(MediaStore.Files.FileColumns.DATA, MediaStore.Files.FileColumns.SIZE, MediaStore.Files.FileColumns.DATE_MODIFIED)
         val found = ArrayList<Entry>()
         val resolver: ContentResolver = context.contentResolver
-        resolver.query(MediaStore.Files.getContentUri("external"), columns, null, null, null)?.use { c ->
+        resolver.query(MediaStore.Files.getContentUri("external"), columns, which, null, null)?.use { c ->
             while (c.moveToNext()) {
                 val path = c.getString(0) ?: continue
                 val name = path.substringAfterLast('/')
                 val kind = kindOf(name)
-                if (kind == Kind.OTHER || kind == Kind.FOLDER || path.contains("/.")) continue
+                if (kind == Kind.OTHER || kind == Kind.FOLDER || (only != null && kind != only) || path.contains("/.")) continue
                 found += Entry(path, name, false, c.getLong(1), c.getLong(2) * 1000)
             }
         }
@@ -77,14 +85,47 @@ object Phone {
     private val cache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
-    private val slots = Semaphore(3)
+    private val slots = Semaphore(Runtime.getRuntime().availableProcessors().coerceIn(3, 6))
 
-    suspend fun thumbnail(e: Entry): ImageBitmap? {
+    /**
+     * Small pictures are kept on the phone too, so they are made from the full photo only once.
+     * Android may clear this folder when space runs low; they are then made again.
+     */
+    private fun kept(context: Context, key: String): File {
+        val name = MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("", limit = 16, truncated = "") { "%02x".format(it) }
+        return File(File(context.cacheDir, "small").apply { mkdirs() }, name)
+    }
+
+    private fun keep(file: File, small: Bitmap) {
+        // Written under another name first, so a half-written picture is never read.
+        val part = File.createTempFile("new", null, file.parentFile)
+        val format = if (small.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+        val ok = runCatching { part.outputStream().use { small.compress(format, 85, it) } }.getOrDefault(false)
+        if (!ok || !part.renameTo(file)) part.delete()
+    }
+
+    /** Drops the small pictures that were not looked at for longest, once there are too many. */
+    fun tidy(context: Context) {
+        val all = File(context.cacheDir, "small").listFiles()?.map { Triple(it, it.lastModified(), it.length()) } ?: return
+        var left = all.sumOf { it.third }
+        if (left <= KEEP_SMALL) return
+        for ((file, _, size) in all.sortedBy { it.second }) {
+            if (left <= KEEP_SMALL * 3 / 4) break
+            if (file.delete()) left -= size
+        }
+    }
+
+    private const val KEEP_SMALL = 120L * 1024 * 1024
+
+    suspend fun thumbnail(context: Context, e: Entry): ImageBitmap? {
         val key = "${e.path}:${e.modified}"
         cache.get(key)?.let { return it.asImageBitmap() }
         return slots.withPermit {
             withContext(Dispatchers.IO) {
-                runCatching { make(File(e.path), e.kind) }.getOrNull()?.also { cache.put(key, it) }?.asImageBitmap()
+                val file = kept(context, key)
+                val small = BitmapFactory.decodeFile(file.path)?.also { file.setLastModified(System.currentTimeMillis()) }
+                    ?: runCatching { make(File(e.path), e.kind) }.getOrNull()?.also { runCatching { keep(file, it) } }
+                small?.also { cache.put(key, it) }?.asImageBitmap()
             }
         }
     }

@@ -285,6 +285,10 @@ private fun EntryMenu(state: BrowserState, e: Entry, actions: BrowserActions, on
                     DropdownMenuItem(text = { Text("Make smaller") }, onClick = close { actions.shrink(listOf(e)) })
                     DropdownMenuItem(text = { Text("Open with another app") }, onClick = close { actions.openWith(e) })
                 }
+                if (e.kind == Kind.IMAGE) {
+                    if (!e.name.endsWith(".gif", ignoreCase = true)) DropdownMenuItem(text = { Text("Crop or make smaller") }, onClick = close { actions.edit(e) })
+                    DropdownMenuItem(text = { Text("Open with another app") }, onClick = close { actions.openWith(e) })
+                }
                 if (e.kind == Kind.ARCHIVE && e.name.endsWith(".zip", ignoreCase = true)) DropdownMenuItem(text = { Text("Unzip") }, onClick = close { actions.unzip(e) })
                 DropdownMenuItem(text = { Text("Compress to zip") }, onClick = close { actions.zip(listOf(e)) })
             }

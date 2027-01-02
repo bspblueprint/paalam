@@ -2,6 +2,7 @@ package com.bspblueprint.paalam.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -180,12 +182,18 @@ fun InfoDialog(title: String, lines: List<Pair<String, String>>, onDismiss: () -
 }
 
 @Composable
-fun ShrinkDialog(ask: ShrinkAsk, onDismiss: () -> Unit, onStart: () -> Unit) {
+fun ShrinkDialog(ask: ShrinkAsk, onDismiss: () -> Unit, onStart: () -> Unit, onChoose: (Int) -> Unit = {}) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(ask.title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                ask.choices.forEachIndexed { i, name ->
+                    Row(Modifier.fillMaxWidth().clickable { onChoose(i) }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(i == ask.chosen, { onChoose(i) })
+                        Text(name)
+                    }
+                }
                 ask.lines.forEach { (label, value) ->
                     Row(Modifier.padding(vertical = 4.dp)) {
                         Text(label, Modifier.weight(0.45f), color = MaterialTheme.colorScheme.onSurfaceVariant)
