@@ -79,7 +79,7 @@ class NetworkDrivesTest {
             assertTrue(remote.list(at).any { it.name == "renamed #2.bin" })
 
             // Paused half way, each way: it goes on from there, and the file is right.
-            val big = File(phone, "big.bin").apply { writeBytes(Random(4).nextBytes(200_000_000)) }
+            val big = File(phone, "big.bin").apply { outputStream().use { o -> val r = Random(4); repeat(200) { _ -> o.write(r.nextBytes(1_000_000)) } } }
             val q = queue(site)
             q.upload(site, listOf(big), at)
             waitFor("some of it") { (q.now.running?.done ?: 0) > 5_000_000 }
@@ -109,7 +109,8 @@ class NetworkDrivesTest {
             q.resume()
             q.settle(120)
             println("${site.kind}: download went on from $got")
-            assertArrayEquals(big.readBytes(), File(again, "big.bin").readBytes())
+            // Compared on the disk: two files of this size don't fit in the test's memory.
+            assertEquals(-1L, java.nio.file.Files.mismatch(big.toPath(), File(again, "big.bin").toPath()))
 
             // Taken out half way: nothing is left behind.
             q.upload(site, listOf(big), at)
