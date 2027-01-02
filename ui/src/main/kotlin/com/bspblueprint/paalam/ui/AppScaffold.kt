@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.bspblueprint.paalam.core.Transfers
 import com.bspblueprint.paalam.core.formatSize
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -38,6 +39,8 @@ fun AppScaffold(
     onDismissMessage: () -> Unit,
     shrinking: JobState? = null,
     onStopShrinking: () -> Unit = {},
+    transfers: Transfers = Transfers(),
+    onTransfers: TransferActions = object : TransferActions {},
     content: @Composable (Modifier) -> Unit,
 ) {
     Scaffold(
@@ -47,6 +50,7 @@ fun AppScaffold(
                 if (message != null) Message(message, onDismissMessage)
                 if (job != null) Job(job, onCancelJob)
                 if (shrinking != null) Job(shrinking, onStopShrinking)
+                if (transfers.items.isNotEmpty()) TransferStrip(transfers, onTransfers)
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceVariant) {
                     listOf(
                         Triple(Tab.FILES, "Files", Icons.Rounded.Folder),

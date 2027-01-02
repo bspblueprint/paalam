@@ -73,6 +73,11 @@
             android:exported="false"
             android:foregroundServiceType="mediaProcessing|dataSync" />
 
+        <service
+            android:name=".TransferService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <receiver android:name=".UpdateReceiver" android:exported="false" />
 
         <!-- Lets another app read the one file the person opens or shares with it, and nothing else. -->

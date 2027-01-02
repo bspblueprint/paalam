@@ -6,6 +6,7 @@ import com.bspblueprint.paalam.core.FtpRemote
 import com.bspblueprint.paalam.core.FtpShare
 import com.bspblueprint.paalam.core.FtpSite
 import com.bspblueprint.paalam.core.LanAddress
+import com.bspblueprint.paalam.core.TransferQueue
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,7 +28,10 @@ class OnPhoneTest {
         try {
             remote.connect()
             val out = File(context.cacheDir, "ftp-out").apply { deleteRecursively(); mkdirs() }
-            remote.download(remote.list("/"), out)
+            val site = FtpSite("x", "127.0.0.1", 2199, "paalam", "secret123", id = "s")
+            val queue = TransferQueue({ FtpRemote(site) })
+            queue.download(site, remote.list("/"), out)
+            for (i in 1..100) if (queue.now.isBusy) Thread.sleep(100)
             assertEquals("hello", File(out, "hello.txt").readText())
         } finally {
             remote.close()

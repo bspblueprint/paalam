@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         model.sharing.visible = true
+        model.transfers.opened()
     }
 
     override fun onStop() {
@@ -75,8 +76,9 @@ class MainActivity : ComponentActivity() {
         val remote = m.remote.state
 
         val sharing = m.sharing.state.dlnaOn || m.sharing.state.ftpOn
-        LaunchedEffect(sharing || m.shrinker.job != null) {
-            if ((sharing || m.shrinker.job != null) && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+        val working = sharing || m.shrinker.job != null || m.transfers.state.isBusy
+        LaunchedEffect(working) {
+            if (working && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
             }
         }
@@ -101,6 +103,8 @@ class MainActivity : ComponentActivity() {
             onDismissMessage = { m.message = null },
             shrinking = m.shrinker.job,
             onStopShrinking = m.shrinker::stop,
+            transfers = m.transfers.state,
+            onTransfers = m.transfers,
         ) { modifier ->
             when (m.tab) {
                 Tab.FILES ->

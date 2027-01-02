@@ -16,9 +16,12 @@ import com.bspblueprint.paalam.ui.FtpActions
 import com.bspblueprint.paalam.ui.FtpState
 import com.bspblueprint.paalam.ui.Tab
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 
 /** Saved servers, and the folders of the one that is connected. */
 class RemoteBrowser(private val model: AppModel) : BrowserActions, FtpActions {
@@ -27,9 +30,19 @@ class RemoteBrowser(private val model: AppModel) : BrowserActions, FtpActions {
     var state by mutableStateOf<BrowserState?>(null)
         private set
     private var server: RemoteFiles? = null
+    private var site: FtpSite? = null
     private var label = ""
     private var home = "/"
     private var path = "/"
+
+    init {
+        // Servers saved by older versions have no lasting id yet.
+        if (sites.sites.any { it.id.isEmpty() }) {
+            val list = sites.sites.map { if (it.id.isEmpty()) it.copy(id = UUID.randomUUID().toString()) else it }
+            model.store.sites = list
+            sites = sites.copy(sites = list)
+        }
+    }
 
     override fun connect(index: Int) {
         val site = sites.sites.getOrNull(index) ?: return
@@ -45,6 +58,7 @@ class RemoteBrowser(private val model: AppModel) : BrowserActions, FtpActions {
             }
             result.onSuccess { (remote, start) ->
                 server = remote
+                this@RemoteBrowser.site = site
                 label = site.label
                 home = start
                 sites = sites.copy(connecting = null)
@@ -61,7 +75,8 @@ class RemoteBrowser(private val model: AppModel) : BrowserActions, FtpActions {
 
     override fun save(index: Int?, site: FtpSite) {
         val list = sites.sites.toMutableList()
-        if (index == null) list += site else list[index] = site
+        val kept = if (site.id.isEmpty()) site.copy(id = UUID.randomUUID().toString()) else site
+        if (index == null) list += kept else list[index] = kept
         model.store.sites = list
         sites = sites.copy(sites = list, error = null)
     }
@@ -132,6 +147,7 @@ class RemoteBrowser(private val model: AppModel) : BrowserActions, FtpActions {
     fun disconnect() {
         val remote = server
         server = null
+        site = null
         state = null
         if (remote != null) model.scope.launch(Dispatchers.IO) { remote.close() }
     }
@@ -173,12 +189,9 @@ class RemoteBrowser(private val model: AppModel) : BrowserActions, FtpActions {
     }
 
     override fun download(items: List<Entry>) {
-        val remote = server ?: return
+        val from = site ?: return
         clearSelection()
-        val into = Phone.downloads
-        model.runJob("Downloading", "Saved in Download/Paalam", { p -> remote.download(items, into, p) }) {
-            Phone.rescan(model.app, into.listFiles()?.filter { it.isFile }?.map { it.path }.orEmpty())
-        }
+        model.transfers.download(from, items)
     }
 
     override fun upload() {
@@ -187,9 +200,19 @@ class RemoteBrowser(private val model: AppModel) : BrowserActions, FtpActions {
     }
 
     fun upload(files: List<File>) {
-        val remote = server ?: return
-        val where = path
-        if (files.isEmpty()) return
-        model.runJob("Uploading", "Uploaded", { p -> remote.upload(files, where, p) }) { refresh() }
+        val to = site ?: return
+        if (files.isNotEmpty()) model.transfers.upload(to, files, path)
+    }
+
+    private var looking: Job? = null
+
+    /** A file arrived on a server. When its folder is on screen, it is shown there, once things are quiet. */
+    fun arrivedIn(siteId: String, folder: String) {
+        if (site?.id != siteId || path != folder) return
+        looking?.cancel()
+        looking = model.scope.launch {
+            delay(800)
+            if (site?.id == siteId && path == folder && state?.selected?.isEmpty() == true) refresh()
+        }
     }
 }

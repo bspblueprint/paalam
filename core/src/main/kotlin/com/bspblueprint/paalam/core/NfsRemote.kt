@@ -79,15 +79,15 @@ class NfsRemote(site: FtpSite) : RemoteFiles(site) {
         }
     }
 
-    override fun read(path: String, use: (InputStream) -> Unit) = ask("Couldn't download ${path.substringAfterLast('/')}") {
-        NfsFileInputStream(file(path)).use(use)
+    override fun read(path: String, from: Long, use: (InputStream) -> Unit) = ask("Couldn't download ${path.substringAfterLast('/')}") {
+        NfsFileInputStream(file(path), from, BLOCK).use(use)
     }
 
-    override fun write(path: String, fill: (OutputStream) -> Unit) = ask("Couldn't upload ${path.substringAfterLast('/')}") {
+    override fun write(path: String, from: Long, fill: (OutputStream) -> Unit) = ask("Couldn't upload ${path.substringAfterLast('/')}") {
         val f = file(path)
         // Made here rather than by the library, which would keep everyone else on the NAS from reading it.
-        f.create(NfsCreateMode.GUARDED, NfsSetAttributes().apply { setMode(420L) /* rw-r--r-- */ }, null)
-        val out = NfsFileOutputStream(f, NfsWriteRequest.DATA_SYNC)
+        if (from == 0L) f.create(NfsCreateMode.GUARDED, NfsSetAttributes().apply { setMode(420L) /* rw-r--r-- */ }, null)
+        val out = NfsFileOutputStream(f, from, NfsWriteRequest.DATA_SYNC)
         try {
             fill(out)
             // close() hides a failure to write the last part, so that is done first.
@@ -114,5 +114,9 @@ class NfsRemote(site: FtpSite) : RemoteFiles(site) {
     override fun close() {
         // NFS itself keeps no session. The library closes the line when it is unused.
         nfs = null
+    }
+
+    private companion object {
+        const val BLOCK = 256 * 1024
     }
 }

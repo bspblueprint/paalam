@@ -7,7 +7,7 @@ A file manager for Android with a client for SMB, SFTP, NFS and FTP, an FTP serv
 |---|---|
 | Files | Storage overview, lists by kind, browse, search, copy, move, rename, delete, zip and unzip, share. Pictures open here: swipe for the next, pinch to zoom, **Edit** to crop, turn or make smaller. Edits are saved as a copy |
 | Videos | Tap a video to play it here: tap the sides to skip, swipe for volume and brightness. **Make smaller** saves a smaller copy and keeps the original, in best, balanced or smallest quality |
-| Network | Save servers (PC, NAS, router) and open them over SMB (Windows, Samba, most NAS boxes), SFTP, NFS or FTP. Download and upload files and folders |
+| Network | Save servers (PC, NAS, router) and open them over SMB (Windows, Samba, most NAS boxes), SFTP, NFS or FTP. Downloads and uploads run one after another in the background, go on where they stopped after a broken connection, and can be paused |
 | Share | **Play on TV** (DLNA, for VLC on a Fire Stick) and **Access from a PC** (FTP server, for all files or one folder). Works on Wi-Fi, on the phone's own hotspot, and on both at once |
 | Settings | Hidden files, app updates |
 

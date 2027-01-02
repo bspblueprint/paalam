@@ -132,6 +132,96 @@ for count, (kind, boxes, folders) in enumerate(servers):
             break
         adb("shell", "input", "keyevent", "BACK")
         time.sleep(2)
+
+
+# A long download: it goes on behind another app, over a break in the network, and after the app was closed.
+LONG = 300_000_000
+subprocess.run(["sudo", "sh", "-c", "head -c %d /dev/urandom > /srv/nas/films/long.bin; chown tester /srv/nas/films/long.bin" % LONG], check=True)
+wanted = hashlib.md5(open("/srv/nas/films/long.bin", "rb").read()).hexdigest()
+FOLDER = "/sdcard/Download/Paalam"
+
+
+def half():
+    """How many bytes of the long file are on the phone, or None when there is no half-made file."""
+    found = re.search(r"\s(\d+)\s+\S+\s+\S+\s+\.long\S*( \(\d+\))?\S*paalam-part", adb("shell", "ls", "-la", FOLDER))
+    return int(found.group(1)) if found else None
+
+
+def wait_half(least):
+    for _ in range(200):
+        now = half()
+        if now and now > least:
+            return now
+        time.sleep(0.2)
+    fail("the long download didn't get past %d bytes: %s" % (least, half()))
+
+
+def wait_done(name):
+    for _ in range(240):
+        if "'%s'" % name in str(adb("shell", "ls", FOLDER).splitlines()):
+            got = adb("shell", "md5sum '%s/%s'" % (FOLDER, name)).split()[0]
+            if got != wanted:
+                fail("%s arrived, but is different" % name)
+            return
+        time.sleep(1)
+    print("network now:", adb("shell", "ip -4 addr show; dumpsys connectivity | grep -i 'default network'; ping -c 2 -W 3 %s" % HOST))
+    print("it says:", re.findall(r"android\.(?:title|text)=.*", adb("shell", "dumpsys", "notification", "--noredact")))
+    print("log:", adb("logcat", "-d", "--pid", adb("shell", "pidof", APP).strip() or "1")[-3000:])
+    fail("%s didn't arrive; half-made: %s" % (name, half()))
+
+
+tap(find(text("nas-sftp"), "the saved server"), 5)
+tap(find(text("films"), "the folder films", tries=15), 3)
+tap(find(text("long.bin"), "the long file", tries=15), 0)
+wait_half(5_000_000)
+picture("network-strip-%s.png" % API)
+adb("shell", "input", "keyevent", "HOME")
+time.sleep(1)
+service = adb("shell", "dumpsys", "activity", "services", APP + "/.TransferService")
+if half() and "isForeground=true" not in service:
+    fail("no service keeps the download going: " + service[:1500])
+adb("shell", "svc", "wifi", "disable")
+time.sleep(3)
+at_break = half()
+time.sleep(5)
+adb("shell", "svc", "wifi", "enable")
+# A virtual phone's Wi-Fi sometimes stays away. That is not the app's doing, so wake it up before going on.
+for turn in range(40):
+    if re.search(r"Wifi is connected|mNetworkInfo.*CONNECTED/CONNECTED", adb("shell", "cmd wifi status; dumpsys wifi | grep mNetworkInfo")):
+        break
+    time.sleep(2)
+    if turn in (12, 26):
+        print("the virtual phone's Wi-Fi stayed away; switching it off and on")
+        adb("shell", "svc", "wifi", "disable")
+        time.sleep(3)
+        adb("shell", "svc", "wifi", "enable")
+if not at_break:
+    fail("it was done before the network broke, so this proves nothing: make the file longer")
+wait_done("long.bin")
+print("network: the long download went on behind another app and over a break at %s bytes" % at_break)
+
+adb("shell", "am", "start", "-n", APP + "/.MainActivity")
+time.sleep(4)
+tap(find(text("long.bin"), "the long file", tries=15), 0)
+wait_half(20_000_000)
+time.sleep(1)
+adb("shell", "am", "force-stop", APP)
+time.sleep(1)
+at_close = half()
+if not at_close:
+    fail("nothing was left to go on with")
+adb("shell", "am", "start", "-n", APP + "/.MainActivity")
+least = at_close
+for _ in range(20):
+    now = half()
+    if now is not None:
+        least = min(least, now)
+    time.sleep(0.2)
+if least < at_close - 70_000:
+    fail("it began again: from %d down to %d" % (at_close, least))
+wait_done("long (1).bin")
+print("network: the long download went on from %d bytes after the app was closed" % at_close)
+adb("shell", "rm", "-rf", FOLDER)
 for app in keyboards:
     adb("shell", "pm", "enable", app)
 if "FATAL EXCEPTION" in adb("logcat", "-d", "-s", "AndroidRuntime"):
