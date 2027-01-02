@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package com.bspblueprint.paalam.ui
 
 import androidx.compose.foundation.clickable
@@ -25,6 +27,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bspblueprint.paalam.core.FtpSite
+import com.bspblueprint.paalam.core.SiteKind
 
 @Composable
 fun FtpScreen(state: FtpState, actions: FtpActions, modifier: Modifier = Modifier) {
@@ -43,8 +49,8 @@ fun FtpScreen(state: FtpState, actions: FtpActions, modifier: Modifier = Modifie
     var removing by remember { mutableStateOf<Int?>(null) }
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("FTP servers", Modifier.padding(top = 20.dp), style = MaterialTheme.typography.headlineMedium)
-            Text("Connect to a PC, NAS or router to move files both ways.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Network", Modifier.padding(top = 20.dp), style = MaterialTheme.typography.headlineMedium)
+            Text("Open the files of a PC, NAS or router and copy them both ways.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (state.sites.isEmpty()) {
                 Panel {
@@ -62,7 +68,7 @@ fun FtpScreen(state: FtpState, actions: FtpActions, modifier: Modifier = Modifie
                         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                             Text(site.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                "${site.user.ifBlank { "anonymous" }}@${site.host}:${site.port}",
+                                site.address,
                                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                             )
                         }
@@ -86,7 +92,8 @@ fun FtpScreen(state: FtpState, actions: FtpActions, modifier: Modifier = Modifie
         ExtendedFloatingActionButton(
             onClick = { editing = -1 },
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-            icon = { Icon(Icons.Rounded.Add, null) },
+            // The library hides the words from screen readers, so the picture carries them.
+            icon = { Icon(Icons.Rounded.Add, "Add server") },
             text = { Text("Add server") },
         )
     }
@@ -102,34 +109,88 @@ fun FtpScreen(state: FtpState, actions: FtpActions, modifier: Modifier = Modifie
 
 @Composable
 private fun SiteDialog(site: FtpSite?, onDismiss: () -> Unit, onSave: (FtpSite) -> Unit) {
+    var kind by remember { mutableStateOf(site?.kind ?: SiteKind.SMB) }
     var name by remember { mutableStateOf(site?.name.orEmpty()) }
     var host by remember { mutableStateOf(site?.host.orEmpty()) }
-    var port by remember { mutableStateOf((site?.port ?: 21).toString()) }
+    var port by remember { mutableStateOf((site?.port ?: kind.port).toString()) }
+    var folder by remember { mutableStateOf(site?.folder.orEmpty()) }
     var user by remember { mutableStateOf(site?.user.orEmpty()) }
     var password by remember { mutableStateOf(site?.password.orEmpty()) }
+    var key by remember { mutableStateOf(site?.privateKey.orEmpty()) }
     val number = port.toIntOrNull()
+    val ready = host.isNotBlank() && number != null && number in 1..65535 &&
+        (kind != SiteKind.NFS || folder.isNotBlank()) && (kind != SiteKind.SFTP || user.isNotBlank())
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (site == null) "Add server" else "Edit server") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SiteKind.values().forEach { k ->
+                        FilterChip(k == kind, {
+                            if (number == null || number == kind.port) port = k.port.toString()
+                            kind = k
+                        }, { Text(k.label) })
+                    }
+                }
+                Small(
+                    when (kind) {
+                        SiteKind.SMB -> "For Windows shares, Samba and most NAS boxes. Needs SMB version 2 or 3."
+                        SiteKind.SFTP -> "For any computer with SSH. Everything is encrypted."
+                        SiteKind.NFS -> "For NFS version 3 exports. The export needs the \"insecure\" option, as Android apps can't use low port numbers. NFS is not encrypted."
+                        SiteKind.FTP -> "FTP is not encrypted. Use it only on networks you trust."
+                    },
+                )
                 Field("Name (optional)", name, { name = it })
                 Field("Address, e.g. 192.168.1.10", host, { host = it })
-                Field("Port", port, { port = it.filter(Char::isDigit).take(5) }, number = true)
-                Field("User name (empty for anonymous)", user, { user = it })
-                Field("Password", password, { password = it }, secret = true)
-                Text("FTP is not encrypted. Use it only on networks you trust.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Field(
+                    when (kind) {
+                        SiteKind.SMB -> "Share (empty to list them)"
+                        SiteKind.NFS -> "Exported folder, e.g. /volume1/media"
+                        else -> "Folder to open first (optional)"
+                    },
+                    folder, { folder = it },
+                )
+                if (kind != SiteKind.NFS) Field("Port", port, { port = it.filter(Char::isDigit).take(5) }, number = true)
+                Field(
+                    when (kind) {
+                        SiteKind.FTP -> "User name (empty for anonymous)"
+                        SiteKind.SMB -> "User name (empty for guest)"
+                        SiteKind.NFS -> "User number, uid:gid (empty for 1000)"
+                        SiteKind.SFTP -> "User name"
+                    },
+                    user, { user = it },
+                )
+                if (kind != SiteKind.NFS) Field(if (kind == SiteKind.SFTP && key.isNotBlank()) "Password of the key, if it has one" else "Password", password, { password = it }, secret = true)
+                if (kind == SiteKind.SFTP) {
+                    OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text("Private key (optional, paste it)") }, maxLines = 3)
+                }
             }
         },
         confirmButton = {
             TextButton(
-                enabled = host.isNotBlank() && number != null && number in 1..65535,
+                enabled = ready,
                 onClick = {
                     onDismiss()
-                    onSave(FtpSite(name.trim(), host.trim().removePrefix("ftp://").trimEnd('/'), number ?: 21, user.trim(), password))
+                    // A whole address such as smb://nas/media may be typed too.
+                    val typed = host.trim().substringAfter("://").trim('/')
+                    val at = typed.substringBefore('/')
+                    val inside = folder.trim().ifEmpty { typed.substringAfter('/', "") }
+                    val same = site != null && site.kind == kind && site.host == at && site.port == number
+                    onSave(
+                        FtpSite(
+                            name.trim(), at, if (kind == SiteKind.NFS) kind.port else number ?: kind.port, user.trim(), if (kind == SiteKind.NFS) "" else password,
+                            kind, inside, if (kind == SiteKind.SFTP) key.trim() else "", if (same) site?.hostKey.orEmpty() else "",
+                        ),
+                    )
                 },
             ) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+@Composable
+private fun Small(text: String) {
+    Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

@@ -217,9 +217,9 @@ class FtpTest {
     }
 
     @Test fun serverNamesCannotEscape() {
-        assertEquals(null, FtpRemote.safeName("../x"))
-        assertEquals(null, FtpRemote.safeName(".."))
-        assertEquals(null, FtpRemote.safeName("a\\b"))
+        assertEquals(null, RemoteFiles.safeName("../x"))
+        assertEquals(null, RemoteFiles.safeName(".."))
+        assertEquals(null, RemoteFiles.safeName("a\\b"))
     }
 }
 

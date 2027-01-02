@@ -50,7 +50,7 @@ fun AppScaffold(
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceVariant) {
                     listOf(
                         Triple(Tab.FILES, "Files", Icons.Rounded.Folder),
-                        Triple(Tab.FTP, "FTP", Icons.Rounded.Dns),
+                        Triple(Tab.FTP, "Network", Icons.Rounded.Dns),
                         Triple(Tab.SHARE, "Share", Icons.Rounded.WifiTethering),
                         Triple(Tab.SETTINGS, "Settings", Icons.Rounded.Settings),
                     ).forEach { (t, label, icon) ->

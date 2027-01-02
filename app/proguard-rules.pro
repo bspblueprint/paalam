@@ -7,3 +7,26 @@
 -dontwarn javax.**
 -dontwarn org.springframework.**
 -keep class org.apache.commons.net.ftp.** { *; }
+
+# SMB, SSH and NFS: parts of these are found by name, and some refer to Java features that Android doesn't have.
+-keep class jcifs.** { *; }
+-keep class com.jcraft.jsch.** { *; }
+-keep class com.emc.ecs.nfsclient.** { *; }
+-keep class org.jboss.netty.** { *; }
+-keep class org.bouncycastle.jcajce.provider.** { *; }
+-keep class org.bouncycastle.jce.provider.** { *; }
+-dontwarn jcifs.**
+-dontwarn com.jcraft.jsch.**
+-dontwarn org.jboss.netty.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.ietf.jgss.**
+-dontwarn com.sun.**
+-dontwarn sun.**
+-dontwarn java.lang.management.**
+-dontwarn org.newsclub.**
+-dontwarn org.apache.log4j.**
+-dontwarn org.apache.logging.**
+-dontwarn org.apache.commons.logging.**
+-dontwarn org.jboss.logging.**
+-dontwarn org.osgi.**
+-dontwarn com.google.protobuf.**
