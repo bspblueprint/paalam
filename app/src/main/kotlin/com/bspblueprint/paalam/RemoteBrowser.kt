@@ -4,8 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.bspblueprint.paalam.core.Entry
-import com.bspblueprint.paalam.core.FtpRemote
 import com.bspblueprint.paalam.core.FtpSite
+import com.bspblueprint.paalam.core.RemoteFiles
+import com.bspblueprint.paalam.core.SftpRemote
 import com.bspblueprint.paalam.core.Sort
 import com.bspblueprint.paalam.core.sortedFor
 import com.bspblueprint.paalam.ui.BrowserActions
@@ -19,13 +20,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Saved FTP servers, and the folders of the one that is connected. */
+/** Saved servers, and the folders of the one that is connected. */
 class RemoteBrowser(private val model: AppModel) : BrowserActions, FtpActions {
     var sites by mutableStateOf(FtpState(model.store.sites))
         private set
     var state by mutableStateOf<BrowserState?>(null)
         private set
-    private var server: FtpRemote? = null
+    private var server: RemoteFiles? = null
     private var label = ""
     private var home = "/"
     private var path = "/"
@@ -37,7 +38,7 @@ class RemoteBrowser(private val model: AppModel) : BrowserActions, FtpActions {
         model.scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val remote = FtpRemote(site)
+                    val remote = RemoteFiles.of(site)
                     remote.connect()
                     remote to remote.home()
                 }
@@ -47,6 +48,10 @@ class RemoteBrowser(private val model: AppModel) : BrowserActions, FtpActions {
                 label = site.label
                 home = start
                 sites = sites.copy(connecting = null)
+                if (remote.hostKey != site.hostKey && sites.sites.getOrNull(index) == site) {
+                    save(index, site.copy(hostKey = remote.hostKey))
+                    model.message = "First visit to ${site.label}. Its identity is ${SftpRemote.fingerprint(remote.hostKey)}. Paalam warns you if it ever changes."
+                }
                 go(start)
             }.onFailure {
                 sites = sites.copy(connecting = null, error = "Couldn't connect to ${site.label}: ${it.message ?: "no answer"}")
@@ -82,7 +87,7 @@ class RemoteBrowser(private val model: AppModel) : BrowserActions, FtpActions {
     }
 
     /** Runs a command on the server, then lists the folder again. A dropped connection is opened once more. */
-    private fun command(work: (FtpRemote) -> Unit) {
+    private fun command(work: (RemoteFiles) -> Unit) {
         val remote = server ?: return
         val where = path
         model.scope.launch {

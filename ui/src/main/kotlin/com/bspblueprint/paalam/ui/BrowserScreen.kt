@@ -139,7 +139,7 @@ fun BrowserScreen(state: BrowserState, actions: BrowserActions, modifier: Modifi
             ExtendedFloatingActionButton(
                 onClick = actions::upload,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-                icon = { Icon(Icons.Rounded.Upload, null) },
+                icon = { Icon(Icons.Rounded.Upload, "Upload") },
                 text = { Text("Upload") },
             )
         }

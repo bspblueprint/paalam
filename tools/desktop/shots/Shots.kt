@@ -68,7 +68,7 @@ fun main(args: Array<String>) {
         BrowserScreen(browser.copy(selected = setOf("/s/Family trip.mp4", "/s/kernel-logs.zip")), object : BrowserActions {}, it)
     }
     shot(out, "5-ftp", false, Tab.FTP) {
-        FtpScreen(FtpState(listOf(FtpSite("Home PC", "192.168.1.10", 21, "admin"), FtpSite("Router USB drive", "192.168.1.1"))), object : FtpActions {}, it)
+        FtpScreen(FtpState(listOf(FtpSite("NAS", "192.168.1.10", 445, "karuna", kind = SiteKind.SMB, folder = "media"), FtpSite("Build PC", "192.168.1.20", 22, "dev", kind = SiteKind.SFTP), FtpSite("Router USB drive", "192.168.1.1"))), object : FtpActions {}, it)
     }
     shot(out, "6-grid", true, Tab.FILES) { BrowserScreen(browser.copy(grid = true, clipboard = "2 items to copy"), object : BrowserActions {}, it) }
 }

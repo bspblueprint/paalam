@@ -65,7 +65,13 @@ jobs:
           keytool -list -keystore "$k" -storepass:env KEYSTORE_PASSWORD -alias paalam > /dev/null
           echo "kind=fixed" >> "$GITHUB_OUTPUT"; echo "PAALAM_KEYSTORE=$k" >> "$GITHUB_ENV"
 
+      # Real servers, so that the tests talk to the same software a NAS or PC runs.
+      - name: Start test servers
+        run: sudo bash tools/test-servers.sh
+
       - name: Test
+        env:
+          PAALAM_SERVERS: 127.0.0.1
         run: gradle :core:test --continue 2>&1 | tee build.log
 
       - name: Build
@@ -164,6 +170,9 @@ jobs:
           # play a video in the built-in player, then make it smaller
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
           python3 tools/phone-video-check.py ${{ matrix.api }} 2>&1 | tee result.txt
+          # open files on this computer over SMB, SFTP and NFS
+          sudo bash tools/test-servers.sh
+          python3 tools/phone-network-check.py ${{ matrix.api }} 2>&1 | tee result.txt
           # try the touch controls of the player, and open pictures
           python3 tools/phone-view-check.py ${{ matrix.api }} 2>&1 | tee result.txt
       - uses: actions/upload-artifact@v4

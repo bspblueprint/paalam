@@ -4,28 +4,17 @@ import org.apache.commons.net.ftp.FTP
 import org.apache.commons.net.ftp.FTPClient
 import org.apache.commons.net.ftp.FTPFile
 import org.apache.commons.net.ftp.FTPReply
-import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.time.Duration
 
-data class FtpSite(
-    val name: String,
-    val host: String,
-    val port: Int = 21,
-    val user: String = "",
-    val password: String = "",
-) {
-    val label: String get() = name.ifBlank { host }
-}
-
-/**
- * A connection to someone's FTP server (a PC, NAS or router). One job runs at a time.
- */
-class FtpRemote(private val site: FtpSite) {
+/** Files on an FTP server. */
+class FtpRemote(site: FtpSite) : RemoteFiles(site) {
     private val client = FTPClient()
 
     @Synchronized
-    fun connect() {
+    override fun connect() {
         close()
         client.controlEncoding = "UTF-8"
         client.setAutodetectUTF8(true)
@@ -44,141 +33,58 @@ class FtpRemote(private val site: FtpSite) {
         client.bufferSize = 64 * 1024
     }
 
-    val connected: Boolean @Synchronized get() = client.isConnected
-
     @Synchronized
-    fun home(): String = client.printWorkingDirectory() ?: "/"
+    override fun home(): String = site.folder.trim('/').let { if (it.isEmpty()) client.printWorkingDirectory() ?: "/" else "/$it" }
 
-    @Synchronized
-    fun list(path: String, sort: Sort = Sort()): List<Entry> {
+    override fun entries(path: String): List<Entry> {
         var files: Array<FTPFile> = client.mlistDir(path)
         if (!FTPReply.isPositiveCompletion(client.replyCode)) {
             // Older servers don't have MLSD.
             files = client.listFiles(path)
             if (!FTPReply.isPositiveCompletion(client.replyCode)) fail("Can't open this folder")
         }
-        return files.filterNotNull()
-            .filter { it.name != "." && it.name != ".." && safeName(it.name) != null }
-            .map {
-                Entry(
-                    path = join(path, it.name), name = it.name, isFolder = it.isDirectory,
-                    size = if (it.isDirectory) 0 else it.size.coerceAtLeast(0), modified = it.timestamp?.timeInMillis ?: 0,
-                )
-            }
-            .sortedFor(sort)
-    }
-
-    /** Downloads files and whole folders into [into]. Existing files are kept: a clash gets a new name. */
-    @Synchronized
-    fun download(items: List<Entry>, into: File, progress: Progress = Progress()) {
-        into.mkdirs()
-        progress.total = items.sumOf { if (it.isFolder) 0 else it.size }
-        items.forEach { fetch(it, into, progress, 0) }
-    }
-
-    private fun fetch(item: Entry, into: File, progress: Progress, depth: Int) {
-        // The name comes from the other computer, so it must never be able to point outside the chosen folder.
-        val name = safeName(item.name) ?: return
-        progress.file(name)
-        val target = FileOps.freeName(into, name, item.isFolder)
-        if (item.isFolder) {
-            if (depth > 32) throw IOException("Folders are nested too deeply")
-            if (!target.mkdir()) throw IOException("Couldn't create ${target.name}")
-            val children = list(item.path)
-            progress.total += children.sumOf { if (it.isFolder) 0 else it.size }
-            children.forEach { fetch(it, target, progress, depth + 1) }
-            return
-        }
-        val part = File(into, ".${target.name}.part")
-        var ok = false
-        try {
-            val input = client.retrieveFileStream(item.path) ?: fail("Couldn't download $name")
-            input.use { i -> part.outputStream().use { o -> progress.copy(i, o) } }
-            if (!client.completePendingCommand()) fail("Download of $name didn't finish")
-            if (!part.renameTo(target)) throw IOException("Couldn't save $name")
-            ok = true
-        } finally {
-            if (!ok) {
-                part.delete()
-                // A half-done transfer leaves the connection out of step, so start a fresh one.
-                reconnectQuietly()
-            }
+        return files.filterNotNull().filter { it.name != "." && it.name != ".." }.map {
+            Entry(
+                path = join(path, it.name), name = it.name, isFolder = it.isDirectory,
+                size = if (it.isDirectory) 0 else it.size.coerceAtLeast(0), modified = it.timestamp?.timeInMillis ?: 0,
+            )
         }
     }
 
-    /** Uploads files and whole folders into the folder [remoteDir]. A clash on the server gets a new name. */
-    @Synchronized
-    fun upload(files: List<File>, remoteDir: String, progress: Progress = Progress()) {
-        progress.total = files.sumOf { FileOps.sizeOf(it) }
-        files.forEach { send(it, remoteDir, progress) }
+    override fun read(path: String, use: (InputStream) -> Unit) {
+        val input = client.retrieveFileStream(path) ?: fail("Couldn't download ${path.substringAfterLast('/')}")
+        input.use(use)
+        if (!client.completePendingCommand()) fail("The download didn't finish")
     }
 
-    private fun send(file: File, remoteDir: String, progress: Progress) {
-        progress.file(file.name)
-        val taken = list(remoteDir).map { it.name.lowercase() }.toSet()
-        var name = file.name
-        var i = 1
-        val dot = if (file.isDirectory) -1 else file.name.lastIndexOf('.')
-        while (name.lowercase() in taken) {
-            name = if (dot > 0) "${file.name.substring(0, dot)} (${i++})${file.name.substring(dot)}" else "${file.name} (${i++})"
-        }
-        val remote = join(remoteDir, name)
-        if (file.isDirectory) {
-            if (!client.makeDirectory(remote)) fail("Couldn't create $name on the server")
-            file.listFiles()?.forEach { send(it, remote, progress) }
-            return
-        }
-        var ok = false
-        try {
-            val output = client.storeFileStream(remote) ?: fail("The server didn't accept $name")
-            file.inputStream().use { i2 -> output.use { o -> progress.copy(i2, o) } }
-            if (!client.completePendingCommand()) fail("Upload of $name didn't finish")
-            ok = true
-        } finally {
-            if (!ok) {
-                reconnectQuietly()
-                runCatching { client.deleteFile(remote) }
-            }
-        }
+    override fun write(path: String, fill: (OutputStream) -> Unit) {
+        val output = client.storeFileStream(path) ?: fail("The server didn't accept ${path.substringAfterLast('/')}")
+        output.use(fill)
+        if (!client.completePendingCommand()) fail("The upload didn't finish")
+    }
+
+    override fun makeFolder(path: String) {
+        if (!client.makeDirectory(path)) fail("Couldn't create the folder")
+    }
+
+    override fun move(from: String, to: String) {
+        if (!client.rename(from, to)) fail("Couldn't rename it")
+    }
+
+    override fun remove(path: String, isFolder: Boolean) {
+        if (!(if (isFolder) client.removeDirectory(path) else client.deleteFile(path))) fail("Couldn't delete ${path.substringAfterLast('/')}")
     }
 
     @Synchronized
-    fun mkdir(parent: String, name: String) {
-        if (!client.makeDirectory(join(parent, FileOps.checkName(name)))) fail("Couldn't create the folder")
-    }
-
-    @Synchronized
-    fun rename(item: Entry, name: String) {
-        val to = join(item.path.substringBeforeLast('/', ""), FileOps.checkName(name))
-        if (to == item.path) return
-        if (list(item.path.substringBeforeLast('/', "").ifEmpty { "/" }).any { it.name == name.trim() }) throw IOException("$name already exists")
-        if (!client.rename(item.path, to)) fail("Couldn't rename ${item.name}")
-    }
-
-    @Synchronized
-    fun delete(items: List<Entry>, progress: Progress = Progress()) {
-        fun remove(e: Entry, depth: Int) {
-            progress.file(e.name)
-            if (e.isFolder) {
-                if (depth > 32) throw IOException("Folders are nested too deeply")
-                list(e.path).forEach { remove(it, depth + 1) }
-                if (!client.removeDirectory(e.path)) fail("Couldn't delete ${e.name}")
-            } else if (!client.deleteFile(e.path)) {
-                fail("Couldn't delete ${e.name}")
-            }
-        }
-        items.forEach { remove(it, 0) }
-    }
-
-    @Synchronized
-    fun close() {
+    override fun close() {
         if (client.isConnected) {
             runCatching { client.logout() }
             runCatching { client.disconnect() }
         }
     }
 
-    private fun reconnectQuietly() {
+    /** A half-done transfer leaves the connection out of step, so start a fresh one. */
+    override fun recover() {
         runCatching { client.disconnect() }
         runCatching { connect() }
     }
@@ -186,12 +92,5 @@ class FtpRemote(private val site: FtpSite) {
     private fun fail(message: String): Nothing {
         val reply = client.replyString?.trim().orEmpty()
         throw IOException(if (reply.isEmpty()) message else "$message ($reply)")
-    }
-
-    companion object {
-        fun join(dir: String, name: String): String = if (dir.endsWith("/")) dir + name else if (dir.isEmpty()) name else "$dir/$name"
-
-        fun safeName(name: String): String? =
-            name.takeIf { it.isNotBlank() && it != "." && it != ".." && '/' !in it && '\\' !in it && '\u0000' !in it }
     }
 }
