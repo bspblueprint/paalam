@@ -123,25 +123,27 @@ def position():
     Reading the words on the controls does not work, as they are redrawn every second and the screen is never still.
     Right after a jump a busy test phone can show black for a moment, so this waits for the picture.
     """
-    for _ in range(10):
-        picture("view-time.png")
-        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", "view-time.png", "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True, timeout=60).stdout
-        if len(raw) != w * h:
-            fail("the picture of the screen is %d bytes, not %d by %d" % (len(raw), w, h))
-        wide = min(w, h * 16 // 9)
-        start_of_line = int(h * 0.3) * w + (w - wide) // 2
-        levels = [raw[start_of_line + (2 * n + 1) * wide // 16] for n in range(8)]
-        # the last column is always white, dimmed or not
-        if levels[7] >= 40:
-            return sum(1 << n for n in range(7) if levels[n] > levels[7] // 2)
-        time.sleep(1)
-    # A virtual phone's video chip sometimes draws nothing after a jump. While paused, the controls say the time too.
-    if controls_shown():
-        for node in screen():
-            if node.get("resource-id", "").endswith("exo_position") and ":" in node.get("text", ""):
-                minutes, seconds = node.get("text").split(":")[-2:]
-                print("the picture is black; the controls say", node.get("text"))
-                return int(minutes) * 60 + int(seconds)
+    for attempt in range(3):
+        for _ in range(8):
+            picture("view-time.png")
+            raw = subprocess.run(["ffmpeg", "-v", "error", "-i", "view-time.png", "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True, timeout=60).stdout
+            if len(raw) != w * h:
+                fail("the picture of the screen is %d bytes, not %d by %d" % (len(raw), w, h))
+            wide = min(w, h * 16 // 9)
+            start_of_line = int(h * 0.3) * w + (w - wide) // 2
+            levels = [raw[start_of_line + (2 * n + 1) * wide // 16] for n in range(8)]
+            # the last column is always white, dimmed or not
+            if levels[7] >= 40:
+                return sum(1 << n for n in range(7) if levels[n] > levels[7] // 2)
+            time.sleep(1)
+        # The video chip that a virtual phone imitates sometimes hangs after a jump. Leaving the app and coming back
+        # gives the player a fresh one, and it has to go on from the same second.
+        print("no picture after a jump; leaving the app and coming back")
+        adb("shell", "input", "keyevent", "HOME")
+        time.sleep(2)
+        adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1")
+        time.sleep(4)
+        check("PlayerActivity" in front(), "the player wasn't there any more: " + front())
     fail("the video isn't on screen: %s" % levels)
 
 
