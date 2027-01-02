@@ -23,12 +23,19 @@ data class ShrinkPlan(
     val worthIt: Boolean,
 )
 
+/** How much of the picture's detail to keep. [bits] is how many bits are spent, next to BALANCED. */
+enum class ShrinkLevel(val label: String, val bits: Double) {
+    BEST("Best quality: hard to tell from the original", 1.6),
+    BALANCED("Balanced: looks the same on a phone", 1.0),
+    SMALLEST("Smallest: fine detail may soften", 0.6),
+}
+
 /**
  * How hard to squeeze a video so that it still looks the same. The picture keeps its size and frame rate;
  * only the bits spent on each second go down. H.265 needs about a third fewer bits than H.264 for the same look.
  */
 object VideoPlan {
-    fun plan(v: VideoInfo, hevcEncoder: Boolean): ShrinkPlan? {
+    fun plan(v: VideoInfo, hevcEncoder: Boolean, level: ShrinkLevel = ShrinkLevel.BALANCED): ShrinkPlan? {
         if (v.width <= 0 || v.height <= 0 || v.durationMs <= 0 || v.bytes <= 0) return null
         val pixels = v.width.toLong() * v.height
         // Bits per pixel per frame for H.265. Small pictures need more of them than large ones.
@@ -40,7 +47,7 @@ object VideoPlan {
         if (!hevcEncoder) perPixel *= 1.5
         val fps = if (v.frameRate in 1f..1000f) v.frameRate.toDouble() else 30.0
         // Twice the frames need less than twice the bits, because neighbouring frames are nearly alike.
-        val bitrate = (pixels * 30.0 * (fps / 30.0).pow(0.6) * perPixel).toLong().coerceIn(500_000L, 80_000_000L).toInt()
+        val bitrate = (pixels * 30.0 * (fps / 30.0).pow(0.6) * perPixel * level.bits).toLong().coerceIn(500_000L, 80_000_000L).toInt()
         val audio = if (v.audioBitrate > 0) v.audioBitrate else 128_000
         val estimate = (bitrate.toLong() + audio) * v.durationMs / 8000
         // Turning H.265 back into H.264 loses quality for little gain.

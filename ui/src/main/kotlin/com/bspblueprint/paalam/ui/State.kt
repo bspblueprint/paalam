@@ -11,7 +11,7 @@ enum class Tab { FILES, FTP, SHARE, SETTINGS }
 data class JobState(val title: String, val name: String = "", val done: Long = 0, val total: Long = 0, /** A job measured in percent instead of bytes. */ val percent: Int? = null)
 
 /** What the person is asked before a video is made smaller. */
-data class ShrinkAsk(val title: String, val lines: List<Pair<String, String>>, val note: String, /** False when there is nothing to do. */ val canStart: Boolean, /** True while the videos are still being read. */ val reading: Boolean = false)
+data class ShrinkAsk(val title: String, val lines: List<Pair<String, String>>, val note: String, /** False when there is nothing to do. */ val canStart: Boolean, /** True while the videos are still being read. */ val reading: Boolean = false, /** How much quality to keep: the names to pick from, and the one picked. */ val choices: List<String> = emptyList(), val chosen: Int = 0)
 
 data class Crumb(val label: String, val path: String)
 
@@ -64,6 +64,7 @@ interface BrowserActions {
     fun pickFolder() {}
     fun openWith(e: Entry) {}
     fun shrink(items: List<Entry>) {}
+    fun edit(e: Entry) {}
 }
 
 data class Volume(val name: String, val path: String, val total: Long, val free: Long)

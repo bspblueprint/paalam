@@ -1,6 +1,8 @@
 package com.bspblueprint.paalam.core
 
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.Locale
 
 /** What a file is, decided by its name. */
@@ -25,6 +27,8 @@ private val MIME = mapOf(
     "apk" to "application/vnd.android.package-archive",
 )
 
+private val ARCHIVES = setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz")
+
 fun extensionOf(name: String): String = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
 
 fun mimeOf(name: String): String = MIME[extensionOf(name)] ?: "application/octet-stream"
@@ -35,7 +39,7 @@ fun kindOf(name: String, isFolder: Boolean = false): Kind {
     val mime = MIME[ext] ?: return Kind.OTHER
     return when {
         ext == "apk" -> Kind.APK
-        ext in setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz") -> Kind.ARCHIVE
+        ext in ARCHIVES -> Kind.ARCHIVE
         mime.startsWith("image/") -> Kind.IMAGE
         mime.startsWith("video/") -> Kind.VIDEO
         mime.startsWith("audio/") -> Kind.AUDIO
@@ -53,14 +57,17 @@ data class Entry(
     /** Items inside a folder, or -1 when unknown. */
     val children: Int = -1,
 ) {
-    val kind: Kind get() = kindOf(name, isFolder)
+    /** Worked out once: lists of thousands of files ask for it again and again. */
+    val kind: Kind = kindOf(name, isFolder)
 
     companion object {
         fun of(f: File, countChildren: Boolean = true): Entry {
-            val dir = f.isDirectory
+            // One question to the storage instead of three. On a phone each takes a while, and a camera folder has thousands.
+            val about = runCatching { Files.readAttributes(f.toPath(), BasicFileAttributes::class.java) }.getOrNull()
+            val dir = about?.isDirectory ?: false
             return Entry(
                 path = f.absolutePath, name = f.name, isFolder = dir,
-                size = if (dir) 0 else f.length(), modified = f.lastModified(),
+                size = if (dir) 0 else about?.size() ?: 0, modified = about?.lastModifiedTime()?.toMillis() ?: 0,
                 children = if (dir && countChildren) (f.list()?.count { !it.startsWith(".") } ?: -1) else -1,
             )
         }
@@ -93,11 +100,14 @@ fun naturalCompare(a: String, b: String): Int {
             var y = j
             while (x < a.length && a[x].isDigit()) x++
             while (y < b.length && b[y].isDigit()) y++
-            val na = a.substring(i, x).trimStart('0')
-            val nb = b.substring(j, y).trimStart('0')
-            if (na.length != nb.length) return na.length - nb.length
-            val c = na.compareTo(nb)
-            if (c != 0) return c
+            while (i < x && a[i] == '0') i++
+            while (j < y && b[j] == '0') j++
+            if (x - i != y - j) return (x - i) - (y - j)
+            while (i < x) {
+                if (a[i] != b[j]) return a[i].compareTo(b[j])
+                i++
+                j++
+            }
             i = x
             j = y
         } else {

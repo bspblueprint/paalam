@@ -123,18 +123,27 @@ def position():
     Reading the words on the controls does not work, as they are redrawn every second and the screen is never still.
     Right after a jump a busy test phone can show black for a moment, so this waits for the picture.
     """
-    for _ in range(10):
-        picture("view-time.png")
-        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", "view-time.png", "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True, timeout=60).stdout
-        if len(raw) != w * h:
-            fail("the picture of the screen is %d bytes, not %d by %d" % (len(raw), w, h))
-        wide = min(w, h * 16 // 9)
-        start_of_line = int(h * 0.3) * w + (w - wide) // 2
-        levels = [raw[start_of_line + (2 * n + 1) * wide // 16] for n in range(8)]
-        # the last column is always white, dimmed or not
-        if levels[7] >= 40:
-            return sum(1 << n for n in range(7) if levels[n] > levels[7] // 2)
-        time.sleep(1)
+    for attempt in range(3):
+        for _ in range(8):
+            picture("view-time.png")
+            raw = subprocess.run(["ffmpeg", "-v", "error", "-i", "view-time.png", "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True, timeout=60).stdout
+            if len(raw) != w * h:
+                fail("the picture of the screen is %d bytes, not %d by %d" % (len(raw), w, h))
+            wide = min(w, h * 16 // 9)
+            start_of_line = int(h * 0.3) * w + (w - wide) // 2
+            levels = [raw[start_of_line + (2 * n + 1) * wide // 16] for n in range(8)]
+            # the last column is always white, dimmed or not
+            if levels[7] >= 40:
+                return sum(1 << n for n in range(7) if levels[n] > levels[7] // 2)
+            time.sleep(1)
+        # The video chip that a virtual phone imitates sometimes hangs after a jump. Leaving the app and coming back
+        # gives the player a fresh one, and it has to go on from the same second.
+        print("no picture after a jump; leaving the app and coming back")
+        adb("shell", "input", "keyevent", "HOME")
+        time.sleep(2)
+        adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1")
+        time.sleep(4)
+        check("PlayerActivity" in front(), "the player wasn't there any more: " + front())
     fail("the video isn't on screen: %s" % levels)
 
 
@@ -306,3 +315,71 @@ time.sleep(2)
 check("PictureActivity" not in front(), "Back didn't close the picture")
 check("FATAL EXCEPTION" not in adb("logcat", "-d", "-s", "AndroidRuntime"), "the app crashed")
 print("pictures open in Paalam and swipe one to the next")
+
+# Crop a photo to a square and make it medium sized.
+before = hashlib.md5(open("a.jpg", "rb").read()).hexdigest()
+open_folder()
+tap_on(text("a.jpg"), "the photo")
+tap_on(text("Edit"), "the Edit button")
+check("EditActivity" in front(), "the editor didn't open: " + front())
+
+
+def facts(words):
+    """Waits for the editor to say what the new picture will be."""
+    for _ in range(15):
+        said = [n.get("text") for n in screen() if "New " in n.get("text", "")]
+        if said and words in said[0]:
+            return said[0].replace("\n", " -> ")
+        time.sleep(1)
+    fail("the editor didn't say " + words)
+
+
+print("editor, whole picture:", facts("New 6000 × 4000"))
+tap_on(text("Square"), "Square")
+tap_on(text("Medium"), "Medium")
+print("editor, square and medium:", facts("New 1600 × 1600"))
+picture("view-edit-%s.png" % API)
+# drag the top left corner of the frame towards the middle: still a square, now of a smaller part
+x1, y1, x2, y2 = bounds(find(lambda n: n.get("content-desc") == "Crop frame", "the crop frame"))
+density = int(re.findall(r"\d+", adb("shell", "wm", "density"))[-1]) / 160
+pad = 28 * density
+room_w, room_h = x2 - x1 - 2 * pad, y2 - y1 - 2 * pad
+scale = min(room_w / 6000, room_h / 4000)
+side = 4000 * scale
+corner = ((x1 + x2 - side) / 2, (y1 + y2 - side) / 2)
+swipe(corner[0], corner[1], corner[0] + side * 0.7, corner[1] + side * 0.7, 800)
+small = facts("New 1")
+found = re.search(r"New (\d+) × (\d+)", small)
+check(found.group(1) == found.group(2) and int(found.group(1)) < 1600, "the corner didn't shrink the square: " + small)
+print("editor, corner dragged:", small)
+picture("view-edit-corner-%s.png" % API)
+tap_on(text("Save copy"), "Save copy")
+time.sleep(3)
+adb("pull", FOLDER + "/a (edited).jpg", "edited.jpg")
+adb("pull", FOLDER + "/a.jpg", "after.jpg")
+shape = run("ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0", "edited.jpg").strip()
+check(shape == "%s,%s" % found.groups(), "the saved picture is %s" % shape)
+check(hashlib.md5(open("after.jpg", "rb").read()).hexdigest() == before, "the original photo changed")
+check(".paalam-edit" not in adb("shell", "ls", "-a", FOLDER), "a half-made picture was left behind")
+print("the edited copy is saved and the original is untouched")
+
+# A phone full of photos: the list has to be there at once.
+make("-f", "lavfi", "-i", "testsrc2=size=1600x1200", "-frames:v", "1", "many.jpg")
+adb("shell", "mkdir", "-p", "/sdcard/DCIM/Many")
+adb("push", "many.jpg", "/sdcard/DCIM/Many/p0.jpg")
+run("adb", "shell", "cd /sdcard/DCIM/Many; i=1; while [ $i -lt 2000 ]; do cp p0.jpg p$i.jpg; i=$((i+1)); done", timeout=900)
+run("adb", "shell", "content call --method scan_volume --uri content://media --arg external_primary", timeout=900)
+adb("shell", "am", "force-stop", APP)
+adb("logcat", "-c")
+adb("shell", "am", "start", "-W", "-n", APP + "/.MainActivity")
+time.sleep(8)
+tap_on(text("Images"), "Images")
+time.sleep(6)
+said = re.findall(r"(Listed|Checked) (\d+) of IMAGE in (\d+) ms", adb("logcat", "-d", "-s", "Paalam"))
+print("opening Images:", said)
+picture("view-many-%s.png" % API)
+listed = [(int(n), int(ms)) for what, n, ms in said if what == "Listed"]
+check(listed and listed[0][0] >= 2000, "not all pictures were listed: %s" % said)
+check(listed[0][1] < 1500, "the list took %d ms" % listed[0][1])
+adb("shell", "rm", "-rf", "/sdcard/DCIM/Many")
+check("FATAL EXCEPTION" not in adb("logcat", "-d", "-s", "AndroidRuntime"), "the app crashed")

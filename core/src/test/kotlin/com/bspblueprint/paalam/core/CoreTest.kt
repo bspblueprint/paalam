@@ -35,6 +35,21 @@ class FileOpsTest {
         assertEquals(4, FileOps.list(tmp.root, showHidden = true).size)
     }
 
+    @Test fun numbersWithZerosInFrontSortByValue() {
+        val names = listOf("IMG_0009", "IMG_10", "IMG_010b", "IMG_11", "IMG_000", "IMG_")
+        assertEquals(listOf("IMG_", "IMG_000", "IMG_0009", "IMG_10", "IMG_010b", "IMG_11"), names.sortedWith { a, b -> naturalCompare(a, b) })
+    }
+
+    @Test fun aListKnowsSizeDateAndFolders() {
+        val f = file("a/x.txt", "12345")
+        f.setLastModified(1_700_000_000_000)
+        File(tmp.root, "a/sub").mkdir()
+        val (sub, x) = FileOps.list(File(tmp.root, "a"))
+        assertTrue(sub.isFolder && sub.children == 0)
+        assertEquals(listOf(5L, 1_700_000_000_000L), listOf(x.size, x.modified))
+        assertFalse(x.isFolder)
+    }
+
     @Test fun copyNeverOverwrites() {
         val a = file("a/note.txt", "new")
         file("b/note.txt", "old")

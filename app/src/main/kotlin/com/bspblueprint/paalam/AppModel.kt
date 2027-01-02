@@ -101,6 +101,15 @@ class AppModel(val app: Application) : HomeActions, SettingsActions {
         }
     }
 
+    /** These are gone from the phone, though Android's own list may still name them. */
+    fun forget(paths: Set<String>) {
+        allFiles = allFiles.filter { it.path !in paths }
+    }
+
+    init {
+        scope.launch(Dispatchers.IO) { runCatching { Phone.tidy(app) } }
+    }
+
     fun refreshHome(): Job =
         scope.launch {
             val volumes = withContext(Dispatchers.IO) { Phone.volumes(app) }

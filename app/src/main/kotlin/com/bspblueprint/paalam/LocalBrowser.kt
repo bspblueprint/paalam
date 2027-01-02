@@ -1,5 +1,7 @@
 package com.bspblueprint.paalam
 
+import android.os.SystemClock
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -7,6 +9,7 @@ import com.bspblueprint.paalam.core.Entry
 import com.bspblueprint.paalam.core.FileOps
 import com.bspblueprint.paalam.core.Kind
 import com.bspblueprint.paalam.core.Sort
+import com.bspblueprint.paalam.media.EditActivity
 import com.bspblueprint.paalam.media.Pictures
 import com.bspblueprint.paalam.media.Player
 import com.bspblueprint.paalam.core.sortedFor
@@ -104,6 +107,7 @@ class LocalBrowser(private val model: AppModel) : BrowserActions {
         val where = place ?: return
         loading?.cancel()
         loading = model.scope.launch {
+            if (where is Place.ByKind && state?.entries == null) showAtOnce(where.kind)
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     when (where) {
@@ -111,16 +115,40 @@ class LocalBrowser(private val model: AppModel) : BrowserActions {
                             val list = FileOps.list(File(where.path), model.store.showHidden, model.store.sort)
                             if (pick == Pick.TV_FOLDER || pick == Pick.PC_FOLDER) list.filter { it.isFolder } else list
                         }
-                        is Place.ByKind -> model.allFiles.filter { it.kind == where.kind && File(it.path).exists() }.sortedFor(model.store.sort)
+                        is Place.ByKind -> present(where.kind)
                     }
                 }
             }
             val s = state ?: return@launch
+            if (where is Place.ByKind && result.getOrNull() == s.entries) return@launch
             state = result.fold(
                 onSuccess = { list -> s.copy(entries = list, error = null, selected = s.selected.intersect(list.map { it.path }.toSet())) },
                 onFailure = { s.copy(entries = emptyList(), error = it.message ?: "Can't open this folder") },
             )
         }
+    }
+
+    /** Shows what Android has on its list, without waiting to check that each of thousands of files is still there. */
+    private suspend fun showAtOnce(kind: Kind) {
+        val started = SystemClock.elapsedRealtime()
+        val list = withContext(Dispatchers.IO) {
+            runCatching {
+                model.allFiles.filter { it.kind == kind }.ifEmpty { Phone.allFiles(model.app, kind) }.sortedFor(model.store.sort)
+            }.getOrDefault(emptyList())
+        }
+        if (list.isEmpty()) return
+        state = state?.copy(entries = list, error = null)
+        Log.i("Paalam", "Listed ${list.size} of $kind in ${SystemClock.elapsedRealtime() - started} ms")
+    }
+
+    /** The same list with files that are gone taken out. This is the slow part, so it runs behind the list on screen. */
+    private fun present(kind: Kind): List<Entry> {
+        val started = SystemClock.elapsedRealtime()
+        val all = model.allFiles.filter { it.kind == kind }.ifEmpty { Phone.allFiles(model.app, kind) }
+        val (there, gone) = all.partition { File(it.path).exists() }
+        if (gone.isNotEmpty()) model.scope.launch { model.forget(gone.map { it.path }.toSet()) }
+        Log.i("Paalam", "Checked ${all.size} of $kind in ${SystemClock.elapsedRealtime() - started} ms")
+        return there.sortedFor(model.store.sort)
     }
 
     override fun refresh() {
@@ -144,6 +172,10 @@ class LocalBrowser(private val model: AppModel) : BrowserActions {
 
     override fun openWith(e: Entry) {
         if (!Phone.open(model.app, File(e.path))) model.message = "No app on this phone opens ${e.name}"
+    }
+
+    override fun edit(e: Entry) {
+        if (!EditActivity.open(model.app, e.path)) model.message = "Couldn't open the editor"
     }
 
     override fun shrink(items: List<Entry>) {

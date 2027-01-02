@@ -22,6 +22,14 @@ class VideoPlanTest {
         assertTrue(older.videoBitrate > plan.videoBitrate)
     }
 
+    @Test fun betterQualityKeepsMoreAndStillSaves() {
+        // One minute from a phone's camera: 1080p at 17 megabits a second.
+        val camera = VideoInfo(1920, 1080, 60_000, 130_000_000, 30f, 256_000)
+        val sizes = ShrinkLevel.values().map { VideoPlan.plan(camera, true, it)!! }
+        assertTrue(sizes.all { it.worthIt })
+        assertEquals(sizes.map { it.estimatedBytes }.sortedDescending(), sizes.map { it.estimatedBytes })
+    }
+
     @Test fun aSmallVideoIsLeftAlone() {
         assertFalse(VideoPlan.plan(camera.copy(bytes = 200_000_000), hevcEncoder = true)!!.worthIt)
         // H.265 would have to go back to H.264
