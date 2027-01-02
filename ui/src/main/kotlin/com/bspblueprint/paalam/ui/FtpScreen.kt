@@ -180,7 +180,7 @@ private fun SiteDialog(site: FtpSite?, onDismiss: () -> Unit, onSave: (FtpSite) 
                     onSave(
                         FtpSite(
                             name.trim(), at, if (kind == SiteKind.NFS) kind.port else number ?: kind.port, user.trim(), if (kind == SiteKind.NFS) "" else password,
-                            kind, inside, if (kind == SiteKind.SFTP) key.trim() else "", if (same) site?.hostKey.orEmpty() else "",
+                            kind, inside, if (kind == SiteKind.SFTP) key.trim() else "", if (same) site?.hostKey.orEmpty() else "", site?.id.orEmpty(),
                         ),
                     )
                 },

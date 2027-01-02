@@ -62,7 +62,7 @@ class SmbRemote(site: FtpSite) : RemoteFiles(site) {
         } catch (e: Cancelled) {
             throw e
         } catch (e: SmbAuthException) {
-            throw IOException(if (site.user.isBlank()) "This server doesn't let guests in. Add a user name and password." else "Wrong user name or password, or no right to do this", e)
+            throw Refused(if (site.user.isBlank()) "This server doesn't let guests in. Add a user name and password." else "Wrong user name or password, or no right to do this", e)
         } catch (e: SmbException) {
             throw IOException("$what (${e.message?.lineSequence()?.first()?.take(120)})", e)
         } catch (e: CIFSException) {
@@ -87,12 +87,18 @@ class SmbRemote(site: FtpSite) : RemoteFiles(site) {
         }
     }
 
-    override fun read(path: String, use: (InputStream) -> Unit) = ask("Couldn't download ${path.substringAfterLast('/')}") {
-        file(path).use { f -> f.openInputStream().use(use) }
+    override fun read(path: String, from: Long, use: (InputStream) -> Unit) = ask("Couldn't download ${path.substringAfterLast('/')}") {
+        file(path).use { f ->
+            f.openInputStream().use { input ->
+                // Only moves the place to read from; nothing is fetched.
+                input.skip(from)
+                use(input)
+            }
+        }
     }
 
-    override fun write(path: String, fill: (OutputStream) -> Unit) = ask("Couldn't upload ${path.substringAfterLast('/')}") {
-        file(path).use { f -> f.openOutputStream().use(fill) }
+    override fun write(path: String, from: Long, fill: (OutputStream) -> Unit) = ask("Couldn't upload ${path.substringAfterLast('/')}") {
+        file(path).use { f -> f.openOutputStream(from > 0).use(fill) }
     }
 
     override fun makeFolder(path: String) = ask("Couldn't create the folder") { file(path, folder = true).use { it.mkdir() } }

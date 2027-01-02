@@ -26,7 +26,10 @@ class FtpRemote(site: FtpSite) : RemoteFiles(site) {
         client.soTimeout = 30_000
         val anonymous = site.user.isBlank()
         if (!client.login(if (anonymous) "anonymous" else site.user, if (anonymous) "paalam@phone" else site.password)) {
-            fail("Wrong user name or password")
+            val reply = client.replyString?.trim().orEmpty()
+            // 530 is a plain no. Other answers, such as "too many users", may pass.
+            if (client.replyCode == FTPReply.NOT_LOGGED_IN) throw Refused("Wrong user name or password ($reply)")
+            fail("The server didn't let Paalam in")
         }
         client.enterLocalPassiveMode()
         client.setFileType(FTP.BINARY_FILE_TYPE)
@@ -51,14 +54,17 @@ class FtpRemote(site: FtpSite) : RemoteFiles(site) {
         }
     }
 
-    override fun read(path: String, use: (InputStream) -> Unit) {
+    override fun read(path: String, from: Long, use: (InputStream) -> Unit) {
+        // A server that can't skip says so, and then nothing is sent.
+        client.restartOffset = from
         val input = client.retrieveFileStream(path) ?: fail("Couldn't download ${path.substringAfterLast('/')}")
         input.use(use)
         if (!client.completePendingCommand()) fail("The download didn't finish")
     }
 
-    override fun write(path: String, fill: (OutputStream) -> Unit) {
-        val output = client.storeFileStream(path) ?: fail("The server didn't accept ${path.substringAfterLast('/')}")
+    override fun write(path: String, from: Long, fill: (OutputStream) -> Unit) {
+        client.restartOffset = 0
+        val output = (if (from > 0) client.appendFileStream(path) else client.storeFileStream(path)) ?: fail("The server didn't accept ${path.substringAfterLast('/')}")
         output.use(fill)
         if (!client.completePendingCommand()) fail("The upload didn't finish")
     }
@@ -81,12 +87,6 @@ class FtpRemote(site: FtpSite) : RemoteFiles(site) {
             runCatching { client.logout() }
             runCatching { client.disconnect() }
         }
-    }
-
-    /** A half-done transfer leaves the connection out of step, so start a fresh one. */
-    override fun recover() {
-        runCatching { client.disconnect() }
-        runCatching { connect() }
     }
 
     private fun fail(message: String): Nothing {

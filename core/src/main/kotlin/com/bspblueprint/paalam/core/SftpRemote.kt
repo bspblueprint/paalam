@@ -7,6 +7,7 @@ import com.jcraft.jsch.JSch
 import com.jcraft.jsch.JSchException
 import com.jcraft.jsch.Session
 import com.jcraft.jsch.SftpException
+import com.jcraft.jsch.SftpProgressMonitor
 import com.jcraft.jsch.UserInfo
 import java.io.IOException
 import java.io.InputStream
@@ -55,7 +56,7 @@ class SftpRemote(site: FtpSite) : RemoteFiles(site) {
                 ssh.addIdentity("paalam", (site.privateKey.trim() + "\n").toByteArray(), null, site.password.ifEmpty { null }?.toByteArray())
             }
         } catch (e: JSchException) {
-            throw IOException("That private key can't be read. Paste all of it, with the BEGIN and END lines.", e)
+            throw Refused("That private key can't be read. Paste all of it, with the BEGIN and END lines.", e)
         }
         val s = ssh.getSession(site.user, site.host.trim(), site.port)
         session = s
@@ -69,16 +70,13 @@ class SftpRemote(site: FtpSite) : RemoteFiles(site) {
         } catch (e: JSchException) {
             close()
             val said = e.message.orEmpty()
-            throw IOException(
-                when {
-                    "HostKey" in said || "host key" in said.lowercase() -> "This is not the server you connected to before: its identity has changed. If you set it up again yourself, remove it here and add it again."
-                    "Auth" in said && site.privateKey.isNotBlank() -> "The server didn't accept the key or password"
-                    "Auth" in said -> "Wrong user name or password"
-                    "USERAUTH fail" in said -> "Wrong password for the private key"
-                    else -> "No SSH server answered (${said.substringAfter(": ").ifEmpty { "no reason given" }})"
-                },
-                e,
-            )
+            when {
+                "HostKey" in said || "host key" in said.lowercase() -> throw Refused("This is not the server you connected to before: its identity has changed. If you set it up again yourself, remove it here and add it again.", e)
+                "Auth" in said && site.privateKey.isNotBlank() -> throw Refused("The server didn't accept the key or password", e)
+                "Auth" in said -> throw Refused("Wrong user name or password", e)
+                "USERAUTH fail" in said -> throw Refused("Wrong password for the private key", e)
+                else -> throw IOException("No SSH server answered (${said.substringAfter(": ").ifEmpty { "no reason given" }})", e)
+            }
         }
     }
 
@@ -121,10 +119,11 @@ class SftpRemote(site: FtpSite) : RemoteFiles(site) {
 
     private val links = ArrayList<String>()
 
-    override fun read(path: String, use: (InputStream) -> Unit) = ask("Couldn't download ${path.substringAfterLast('/')}") { it.get(plain(path)).use(use) }
+    override fun read(path: String, from: Long, use: (InputStream) -> Unit) =
+        ask("Couldn't download ${path.substringAfterLast('/')}") { it.get(plain(path), null as SftpProgressMonitor?, from).use(use) }
 
-    override fun write(path: String, fill: (OutputStream) -> Unit) =
-        ask("Couldn't upload ${path.substringAfterLast('/')}") { it.put(plain(path), ChannelSftp.OVERWRITE).use(fill) }
+    override fun write(path: String, from: Long, fill: (OutputStream) -> Unit) =
+        ask("Couldn't upload ${path.substringAfterLast('/')}") { it.put(plain(path), if (from > 0) ChannelSftp.APPEND else ChannelSftp.OVERWRITE).use(fill) }
 
     override fun makeFolder(path: String) = ask("Couldn't create the folder") { it.mkdir(path) }
 
@@ -134,10 +133,6 @@ class SftpRemote(site: FtpSite) : RemoteFiles(site) {
 
     override fun remove(path: String, isFolder: Boolean) = ask("Couldn't delete ${path.substringAfterLast('/')}") { c ->
         if (isFolder) c.rmdir(plain(path)) else c.rm(plain(path))
-    }
-
-    override fun recover() {
-        runCatching { connect() }
     }
 
     @Synchronized

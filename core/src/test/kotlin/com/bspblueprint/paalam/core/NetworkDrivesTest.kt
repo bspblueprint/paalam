@@ -24,6 +24,12 @@ class NetworkDrivesTest {
     private fun site(kind: SiteKind, user: String = "tester", password: String = "nas-secret", folder: String = "") =
         FtpSite("x", host, kind.port, user, password, kind, folder)
 
+    private fun up(site: FtpSite, files: List<File>, dir: String) = queue(site).run { upload(site, files, dir); settle(120); now }
+
+    private fun down(site: FtpSite, entries: List<Entry>, into: File) = queue(site).run { download(site, entries, into); settle(120); now }
+
+    private fun queue(site: FtpSite) = TransferQueue({ RemoteFiles.of(site) }, waits = listOf(50L, 50L))
+
     /** Everything the app does with a server, on names that are easy to get wrong. */
     private fun everything(site: FtpSite, base: String, extraNames: List<String> = emptyList()) {
         val remote = RemoteFiles.of(site)
@@ -51,18 +57,16 @@ class NetworkDrivesTest {
             val trip = File(phone, "Trip").apply { mkdir() }
             File(trip, "day 1").mkdir()
             File(trip, "day 1/note.txt").writeText("n")
-            var told = 0L
-            remote.upload(phone.listFiles()!!.toList(), at, Progress { done, _, _ -> told = done })
+            assertEquals(emptyList<Transfer>(), up(site, phone.listFiles()!!.toList(), at).items)
             assertEquals((names + "Trip").toSet(), remote.list(at).map { it.name }.toSet())
             assertEquals(5_000_000L, remote.list(at).first { it.name == names[0] }.size)
-            assertTrue(told > 0)
 
             // The same name again is kept beside the first.
-            remote.upload(listOf(File(phone, names[1])), at)
+            up(site, listOf(File(phone, names[1])), at)
             assertTrue(remote.list(at).any { it.name == "பாலம் café (1).txt" })
 
             val back = tmp.newFolder()
-            remote.download(remote.list(at), back)
+            assertEquals(emptyList<Transfer>(), down(site, remote.list(at), back).items)
             assertArrayEquals(bytes, File(back, names[0]).readBytes())
             assertEquals("bridge", File(back, names[1]).readText())
             assertEquals(0L, File(back, names[2]).length())
@@ -74,12 +78,44 @@ class NetworkDrivesTest {
             assertThrows(IOException::class.java) { remote.rename(remote.list(at).first { it.name == names[1] }, "renamed #2.bin") }
             assertTrue(remote.list(at).any { it.name == "renamed #2.bin" })
 
-            // Stopped half way: nothing half-made stays, and the connection still works.
-            lateinit var stopping: Progress
-            stopping = Progress { done, _, _ -> if (done > 0) stopping.cancelled = true }
-            val big = File(phone, "big.bin").apply { writeBytes(Random(4).nextBytes(40_000_000)) }
-            assertThrows(Cancelled::class.java) { remote.upload(listOf(big), at, stopping) }
+            // Paused half way, each way: it goes on from there, and the file is right.
+            val big = File(phone, "big.bin").apply { writeBytes(Random(4).nextBytes(200_000_000)) }
+            val q = queue(site)
+            q.upload(site, listOf(big), at)
+            waitFor("some of it") { (q.now.running?.done ?: 0) > 5_000_000 }
+            q.pause()
+            waitFor("the pause") { q.now.running == null }
+            Thread.sleep(300)
             assertFalse(remote.list(at).any { it.name == "big.bin" })
+            val half = remote.list(at).first { it.name == "big.bin" + TransferQueue.PART }.size
+            assertTrue("half is $half", half in 1_000_000L until big.length())
+            val began = System.nanoTime()
+            q.resume()
+            waitFor("the first word") { (q.now.running?.done ?: 0) > 0 || !q.now.isBusy }
+            assertTrue((q.now.running?.done ?: half) >= half)
+            q.settle(120)
+            println("${site.kind}: upload went on from $half, the rest took ${(System.nanoTime() - began) / 1_000_000} ms")
+            assertEquals(big.length(), remote.list(at).first { it.name == "big.bin" }.size)
+            assertFalse(remote.list(at).any { it.name.endsWith(TransferQueue.PART) })
+
+            val again = tmp.newFolder()
+            q.download(site, remote.list(at).filter { it.name == "big.bin" }, again)
+            waitFor("some of it") { (q.now.running?.done ?: 0) > 5_000_000 }
+            q.pause()
+            waitFor("the pause") { q.now.running == null }
+            Thread.sleep(300)
+            val got = File(again, ".big.bin" + TransferQueue.PART).length()
+            assertTrue("half is $got", got in 1_000_000L until big.length())
+            q.resume()
+            q.settle(120)
+            println("${site.kind}: download went on from $got")
+            assertArrayEquals(big.readBytes(), File(again, "big.bin").readBytes())
+
+            // Taken out half way: nothing is left behind.
+            q.upload(site, listOf(big), at)
+            waitFor("some of it") { (q.now.running?.done ?: 0) > 5_000_000 }
+            q.removeAll()
+            waitFor("the half to go") { remote.list(at).none { it.name.endsWith(TransferQueue.PART) } }
 
             remote.delete(remote.list(here).filter { it.name == room })
             assertFalse(remote.list(here).any { it.name == room })
@@ -106,9 +142,9 @@ class NetworkDrivesTest {
         val remote = RemoteFiles.of(site(SiteKind.SMB, user = "", password = "", folder = "open"))
         remote.connect()
         val out = tmp.newFolder()
-        remote.download(remote.list("/open"), out)
+        down(site(SiteKind.SMB, user = "", password = "", folder = "open"), remote.list("/open"), out)
         assertEquals("for everyone\n", File(out, "guest.txt").readText())
-        assertThrows(IOException::class.java) { remote.upload(listOf(File(out, "guest.txt")), "/open") }
+        assertEquals(1, up(site(SiteKind.SMB, user = "", password = "", folder = "open"), listOf(File(out, "guest.txt")), "/open").failed)
         assertThrows(IOException::class.java) { remote.list("/media") }
         remote.close()
     }
@@ -148,7 +184,7 @@ class NetworkDrivesTest {
         remote.connect()
         remote.mkdir("/home/tester", "kept")
         val note = tmp.newFile("note.txt").apply { writeText("keep") }
-        remote.upload(listOf(note), "/home/tester/kept")
+        up(site(SiteKind.SFTP), listOf(note), "/home/tester/kept")
         val ssh = com.jcraft.jsch.JSch().getSession("tester", host, 22).apply { setPassword("nas-secret"); setConfig("StrictHostKeyChecking", "no"); connect() }
         val shell = ssh.openChannel("exec") as com.jcraft.jsch.ChannelExec
         shell.setCommand("ln -sfn /home/tester/kept /srv/nas/link")

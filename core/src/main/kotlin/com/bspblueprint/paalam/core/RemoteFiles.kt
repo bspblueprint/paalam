@@ -4,9 +4,14 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.io.RandomAccessFile
+import java.nio.channels.Channels
 
 /** The ways Paalam can reach files on another computer. */
 enum class SiteKind(val label: String, val port: Int) { FTP("FTP", 21), SFTP("SFTP", 22), SMB("SMB", 445), NFS("NFS", 2049) }
+
+/** The server said no: a wrong password, or not the server it was. Asking again won't help, and could lock the person out. */
+class Refused(message: String, cause: Throwable? = null) : IOException(message, cause)
 
 /** A saved server: a PC, NAS or router. */
 data class FtpSite(
@@ -23,6 +28,8 @@ data class FtpSite(
     val privateKey: String = "",
     /** SFTP only: what the server showed as its identity the first time, in base64. */
     val hostKey: String = "",
+    /** Stays the same when the server is renamed or edited, so that waiting transfers still find it. */
+    val id: String = "",
 ) {
     val label: String get() = name.ifBlank { host }
 
@@ -35,7 +42,7 @@ data class FtpSite(
 
 /**
  * A connection to another computer's files. One job runs at a time. What differs between the ways of connecting is in
- * the protected functions; downloading and uploading whole folders, and never writing over a file, is the same for all.
+ * the protected functions. [TransferQueue] downloads and uploads through it.
  * Paths are like "/folder/file" everywhere.
  */
 abstract class RemoteFiles(protected val site: FtpSite) {
@@ -52,11 +59,14 @@ abstract class RemoteFiles(protected val site: FtpSite) {
 
     protected abstract fun entries(path: String): List<Entry>
 
-    /** Hands the file's contents to [use]. */
-    protected abstract fun read(path: String, use: (InputStream) -> Unit)
+    /** Hands the file's contents to [use], leaving out the first [from] bytes. */
+    protected abstract fun read(path: String, from: Long, use: (InputStream) -> Unit)
 
-    /** Makes a new file from what [fill] writes. It must fail if not everything arrived. */
-    protected abstract fun write(path: String, fill: (OutputStream) -> Unit)
+    /**
+     * Writes what [fill] gives: to a new file, or after the first [from] bytes of a file that is just that long.
+     * It must fail if not everything arrived.
+     */
+    protected abstract fun write(path: String, from: Long, fill: (OutputStream) -> Unit)
 
     protected abstract fun makeFolder(path: String)
 
@@ -67,84 +77,47 @@ abstract class RemoteFiles(protected val site: FtpSite) {
     /** True for a link to something elsewhere. Deleting one must never touch what it leads to. */
     protected open fun isLink(path: String) = false
 
-    /** Called after a transfer broke off half way, before anything else is asked of the server. */
-    protected open fun recover() = Unit
-
     @Synchronized
     fun list(path: String, sort: Sort = Sort()): List<Entry> = entries(path).filter { safeName(it.name) != null }.sortedFor(sort)
 
-    /** Downloads files and whole folders into [into]. Existing files are kept: a clash gets a new name. */
+    // What TransferQueue needs. After any of these fails or is stopped, the connection must be opened again.
+
     @Synchronized
-    fun download(items: List<Entry>, into: File, progress: Progress = Progress()) {
-        into.mkdirs()
-        progress.total = items.sumOf { if (it.isFolder) 0 else it.size }
-        items.forEach { fetch(it, into, progress, 0) }
+    internal fun about(path: String): Entry? {
+        val name = path.substringAfterLast('/')
+        return entries(path.substringBeforeLast('/', "").ifEmpty { "/" }).firstOrNull { it.name == name }
     }
 
-    private fun fetch(item: Entry, into: File, progress: Progress, depth: Int) {
-        // The name comes from the other computer, so it must never be able to point outside the chosen folder.
-        val name = safeName(item.name) ?: return
-        progress.file(name)
-        val target = FileOps.freeName(into, name, item.isFolder)
-        if (item.isFolder) {
-            if (depth > 32) throw IOException("Folders are nested too deeply")
-            if (!target.mkdir()) throw IOException("Couldn't create ${target.name}")
-            val children = list(item.path)
-            progress.total += children.sumOf { if (it.isFolder) 0 else it.size }
-            children.forEach { fetch(it, target, progress, depth + 1) }
-            return
-        }
-        val part = File(into, ".${target.name}.part")
-        var ok = false
-        try {
-            read(item.path) { i -> part.outputStream().use { o -> progress.copy(i, o) } }
-            if (!part.renameTo(target)) throw IOException("Couldn't save $name")
-            ok = true
-        } finally {
-            if (!ok) {
-                part.delete()
-                recover()
-            }
-        }
-    }
-
-    /** Uploads files and whole folders into the folder [remoteDir]. A clash on the server gets a new name. */
     @Synchronized
-    fun upload(files: List<File>, remoteDir: String, progress: Progress = Progress()) {
-        progress.total = files.sumOf { FileOps.sizeOf(it) }
-        files.forEach { send(it, remoteDir, progress) }
+    internal fun leadsElsewhere(path: String) = isLink(path)
+
+    /** Adds the rest of the file to [part], which already holds the first [from] bytes. */
+    @Synchronized
+    internal fun fetch(path: String, part: File, from: Long, progress: Progress) {
+        RandomAccessFile(part, "rw").use { out ->
+            out.setLength(from)
+            out.seek(from)
+            read(path, from) { input -> progress.copy(input, Channels.newOutputStream(out.channel)) }
+        }
     }
 
-    private fun send(file: File, remoteDir: String, progress: Progress) {
-        progress.file(file.name)
-        val taken = entries(remoteDir).map { it.name.lowercase() }.toSet()
-        var name = file.name
-        var i = 1
-        val dot = if (file.isDirectory) -1 else file.name.lastIndexOf('.')
-        while (name.lowercase() in taken) {
-            name = if (dot > 0) "${file.name.substring(0, dot)} (${i++})${file.name.substring(dot)}" else "${file.name} (${i++})"
-        }
-        val remote = join(remoteDir, name)
-        if (file.isDirectory) {
-            makeFolder(remote)
-            file.listFiles()?.forEach { send(it, remote, progress) }
-            return
-        }
-        var begun = false
-        var ok = false
-        try {
-            write(remote) { o ->
-                begun = true
-                file.inputStream().use { progress.copy(it, o) }
-            }
-            ok = true
-        } finally {
-            if (!ok) {
-                recover()
-                if (begun) runCatching { remove(remote, isFolder = false) }
-            }
+    /** Adds the rest of [file] to the file on the server, which already holds the first [from] bytes. */
+    @Synchronized
+    internal fun send(file: File, path: String, from: Long, progress: Progress) {
+        file.inputStream().use { input ->
+            input.channel.position(from)
+            write(path, from) { progress.copy(input, it) }
         }
     }
+
+    @Synchronized
+    internal fun finish(from: String, to: String) = move(from, to)
+
+    @Synchronized
+    internal fun newFolder(path: String) = makeFolder(path)
+
+    @Synchronized
+    internal fun discard(path: String) = remove(path, isFolder = false)
 
     @Synchronized
     fun mkdir(parent: String, name: String) {

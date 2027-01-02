@@ -123,6 +123,8 @@ class FtpTest {
     private fun share(root: File, readOnly: Boolean, port: Int) =
         FtpShare(LOOP, root, "paalam", "secret123", readOnly, port).also { it.start() }
 
+    private fun remoteAgain(port: Int) = FtpRemote(FtpSite("x", "127.0.0.1", port, "paalam", "secret123"))
+
     @Test fun roundTrip() {
         val phone = tmp.newFolder("phone")
         val pc = tmp.newFolder("pc")
@@ -132,19 +134,21 @@ class FtpTest {
         val port = freePort()
         val server = share(phone, readOnly = false, port = port)
         val remote = FtpRemote(FtpSite("x", "127.0.0.1", port, "paalam", "secret123"))
+        val queue = TransferQueue({ remoteAgain(port) })
+        val site = FtpSite("x", "127.0.0.1", id = "s")
         try {
             remote.connect()
             val list = remote.list("/")
             assertEquals(listOf("Docs", "clip.mp4"), list.map { it.name })
-            remote.download(list, pc)
+            queue.download(site, list, pc); queue.settle()
             assertArrayEquals(bytes, File(pc, "clip.mp4").readBytes())
             assertEquals("a", File(pc, "Docs/a.txt").readText())
-            remote.download(listOf(list.last()), pc)
+            queue.download(site, listOf(list.last()), pc); queue.settle()
             assertTrue(File(pc, "clip (1).mp4").exists())
-            remote.upload(listOf(File(pc, "clip.mp4")), "/")
+            queue.upload(site, listOf(File(pc, "clip.mp4")), "/"); queue.settle()
             assertArrayEquals(bytes, File(phone, "clip (1).mp4").readBytes())
             remote.mkdir("/", "New")
-            remote.upload(listOf(File(pc, "Docs")), "/New")
+            queue.upload(site, listOf(File(pc, "Docs")), "/New"); queue.settle()
             assertEquals("a", File(phone, "New/Docs/a.txt").readText())
             val made = remote.list("/").first { it.name == "New" }
             remote.rename(made, "Renamed")
@@ -178,7 +182,10 @@ class FtpTest {
             remote.connect()
             assertThrows(IOException::class.java) { remote.delete(remote.list("/")) }
             assertThrows(IOException::class.java) { remote.mkdir("/", "n") }
-            assertThrows(IOException::class.java) { remote.upload(listOf(File(phone, "keep.txt")), "/") }
+            val queue = TransferQueue({ remoteAgain(port) }, waits = listOf(1L))
+            queue.upload(FtpSite("x", "127.0.0.1", id = "s"), listOf(File(phone, "keep.txt")), "/")
+            queue.settle()
+            assertEquals(1, queue.now.failed)
             assertEquals(listOf("keep.txt"), phone.list()!!.toList())
         } finally {
             remote.close()

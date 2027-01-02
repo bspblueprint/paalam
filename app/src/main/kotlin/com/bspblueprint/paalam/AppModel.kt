@@ -51,6 +51,7 @@ class AppModel(val app: Application) : HomeActions, SettingsActions {
     val remote = RemoteBrowser(this)
     val sharing = SharingController(this)
     val shrinker = Shrinker(this)
+    val transfers = TransferController(this)
 
     /** Runs one long job at a time, with a progress bar and a Stop button. */
     fun runJob(title: String, done: String?, work: (Progress) -> Unit, after: () -> Unit = {}) {

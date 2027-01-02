@@ -80,7 +80,7 @@ class Store(context: Context) {
                     o.optString("name"), o.getString("host"), o.getInt("port"), o.optString("user"), unlock(o.optString("password")).orEmpty(),
                     // Servers saved by older versions are all FTP.
                     runCatching { SiteKind.valueOf(o.optString("kind")) }.getOrDefault(SiteKind.FTP),
-                    o.optString("folder"), unlock(o.optString("privateKey")).orEmpty(), o.optString("hostKey"),
+                    o.optString("folder"), unlock(o.optString("privateKey")).orEmpty(), o.optString("hostKey"), o.optString("id"),
                 )
             }
         }
@@ -89,7 +89,7 @@ class Store(context: Context) {
             v.forEach {
                 array.put(
                     JSONObject().put("name", it.name).put("host", it.host).put("port", it.port).put("user", it.user).put("password", lock(it.password))
-                        .put("kind", it.kind.name).put("folder", it.folder).put("hostKey", it.hostKey)
+                        .put("kind", it.kind.name).put("folder", it.folder).put("hostKey", it.hostKey).put("id", it.id)
                         .put("privateKey", if (it.privateKey.isEmpty()) "" else lock(it.privateKey)),
                 )
             }

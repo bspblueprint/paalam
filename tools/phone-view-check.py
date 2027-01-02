@@ -141,7 +141,8 @@ def position():
         print("no picture after a jump; leaving the app and coming back")
         adb("shell", "input", "keyevent", "HOME")
         time.sleep(2)
-        adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1")
+        # The same words that started the app bring it back as it was, with the player in front.
+        adb("shell", "am", "start", "-n", APP + "/.MainActivity")
         time.sleep(4)
         check("PlayerActivity" in front(), "the player wasn't there any more: " + front())
     fail("the video isn't on screen: %s" % levels)

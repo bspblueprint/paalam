@@ -130,8 +130,13 @@ picture("release-waiting-%s.png" % API)
 if "MediaServer" in talk(address, 8895, "GET /device.xml HTTP/1.1", "Host: %s:8895" % address, ""):
     fail("DLNA still answers on a network that is gone")
 adb("shell", "svc", "wifi", "enable")
-for _ in range(45):
+for turn in range(60):
     time.sleep(2)
+    if turn == 25:
+        # A virtual phone's Wi-Fi sometimes stays away; switching it off and on again wakes it up.
+        adb("shell", "svc", "wifi", "disable")
+        time.sleep(3)
+        adb("shell", "svc", "wifi", "enable")
     address = address_shown()
     if address and "MediaServer" in talk(address, 8895, "GET /device.xml HTTP/1.1", "Host: %s:8895" % address, ""):
         break
