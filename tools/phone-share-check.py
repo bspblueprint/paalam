@@ -97,7 +97,7 @@ if not address:
     fail("the app found no Wi-Fi address")
 print("phone address", address)
 
-tap(switch_beside("Play on TV"))
+tap(switch_beside("Play on TV or in a browser"))
 time.sleep(3)
 picture("release-share-%s.png" % API)
 
@@ -117,6 +117,27 @@ playlist = talk(address, 8895, "GET /tv.m3u HTTP/1.1", "Host: %s:8895" % address
 if "#EXTM3U" not in playlist or "clip.mp4" not in playlist:
     fail("no TV playlist: " + playlist[:300])
 print("TV playlist lists the video")
+
+home = talk(address, 8895, "GET / HTTP/1.1", "Host: %s:8895" % address, "")
+folder = re.search(r'href="(/open/\d+)"', home)
+if not folder:
+    fail("no web page with the folders: " + home[:400])
+page = talk(address, 8895, "GET %s HTTP/1.1" % folder.group(1), "Host: %s:8895" % address, "")
+if "clip.mp4" not in page:
+    fail("the web page doesn't list the video: " + page[-600:])
+print("the web pages list the video")
+web = "http://%s:8895" % address
+code = find(lambda n: n.get("content-desc") == "QR code for " + web, "the QR code")
+picture("release-qr-%s.png" % API)
+x1, y1, x2, y2 = map(int, re.findall(r"\d+", code.get("bounds")))
+subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", "release-qr-%s.png" % API, "-vf", "crop=%d:%d:%d:%d" % (x2 - x1, y2 - y1, x1, y1), "qr.png"], check=True)
+read = subprocess.run(["zbarimg", "-q", "--raw", "qr.png"], capture_output=True, text=True).stdout.strip()
+if read != web:
+    fail("the QR code says %r, not %r" % (read, web))
+print("the QR code on the screen leads to", read)
+adb("shell", "input", "swipe", "500", "700", "500", "1900", "300")
+adb("shell", "input", "swipe", "500", "700", "500", "1900", "300")
+time.sleep(1)
 
 # Wi-Fi goes and comes back, without anyone touching the app: sharing has to carry on by itself.
 adb("shell", "svc", "wifi", "disable")

@@ -338,6 +338,39 @@ class DlnaTest {
         }
     }
 
+    private fun textOf(path: String, headers: Map<String, String> = emptyMap()) = get(path, headers).second.decodeToString()
+
+    private fun linkTo(page: String, title: String) = Regex("href=\"([^\"]+)\"><span[^>]*>(?:<img[^>]*>)?</span><span class=\"name\">${Regex.escape(title)}<").find(page)!!.groupValues[1]
+
+    @Test fun webPagesShowPlayAndSaveWhatTheTvSees() {
+        val movies = start()
+        File(movies, "trip.srt").writeBytes("1\r\n00:00:01,500 --> 00:00:02,000\r\ncaf\u00e9".toByteArray(Charsets.ISO_8859_1))
+        File(movies, "a<script>&.mp4").writeText("x")
+        try {
+            val home = get("/")
+            assertEquals(200, home.first)
+            assertTrue(home.third.getHeaderField("Content-Security-Policy").contains("default-src 'none'"))
+            assertTrue(home.second.decodeToString().contains("Test &lt;phone&gt;"))
+            val list = textOf(linkTo(home.second.decodeToString(), "Movies"))
+            for (hidden in listOf("photo.jpg", "notes.txt", "Empty", "leak.mp4", "private.mp4", "a<script>")) assertFalse(hidden, list.contains(hidden))
+            assertTrue(list.contains("a&lt;script&gt;&amp;.mp4"))
+            val page = textOf(linkTo(list, "trip.mp4"), mapOf("User-Agent" to "Android"))
+            val src = Regex("<video[^>]* src=\"([^\"]+)\"").find(page)!!.groupValues[1]
+            assertArrayEquals(File(movies, "trip.mp4").readBytes(), get(src).second)
+            assertTrue(page.contains("package=org.videolan.vlc"))
+            val words = Regex("<track[^>]* src=\"([^\"]+)\"").find(page)!!.groupValues[1]
+            assertEquals("WEBVTT\n\n1\n00:00:01.500 --> 00:00:02.000\ncaf\u00e9", textOf(words))
+            val saved = get(Regex("href=\"(/save/[^\"]+)\"").find(page)!!.groupValues[1])
+            assertTrue(saved.third.getHeaderField("Content-Disposition").endsWith("''trip.mp4"))
+            assertArrayEquals(File(movies, "trip.mp4").readBytes(), saved.second)
+            val onPc = Regex("href=\"(/list/[^\"]+)\"").find(textOf(linkTo(list, "trip.mp4")))!!.groupValues[1]
+            assertTrue(textOf(onPc).trim().endsWith(server.baseUrl + src))
+            for (gone in listOf("/open/999", "/play/999", "/play/0", "/words/999.vtt", "/save/999.mp4", "/small/999-1", "/list/999.m3u", "/../etc/passwd", "/nothing")) assertEquals(gone, 404, get(gone).first)
+        } finally {
+            server.stop()
+        }
+    }
+
     @Test fun refusesOtherNetworksAndOtherHostNames() {
         val home = LanAddress(InetAddress.getByName("192.168.1.20") as Inet4Address, 24, "wlan0")
         assertTrue(home.isLocal(InetAddress.getByName("192.168.1.99")))

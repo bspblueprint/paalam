@@ -105,6 +105,8 @@ data class Reach(
     /** For a TV that can't find the phone by itself; null while TV sharing is off. */
     val playlistUrl: String? = null,
     val ftpUrl: String? = null,
+    /** The web pages with the same folders as the TV sees; null while TV sharing is off. */
+    val webUrl: String? = null,
 )
 
 data class ShareState(

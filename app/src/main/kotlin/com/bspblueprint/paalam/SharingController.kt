@@ -83,7 +83,7 @@ class SharingController(private val model: AppModel) : ShareActions {
                 lan.interfaceName in joined -> "Wi-Fi"
                 else -> "its hotspot"
             }
-            Reach(network, lan.host, dlna?.servers?.get(lan)?.playlistUrl, ftp?.servers?.get(lan)?.url)
+            Reach(network, lan.host, dlna?.servers?.get(lan)?.playlistUrl, ftp?.servers?.get(lan)?.url, dlna?.servers?.get(lan)?.baseUrl)
         }
     }
 
@@ -133,7 +133,7 @@ class SharingController(private val model: AppModel) : ShareActions {
         val id = store.serverId
         val servers = PerNetwork(
             start = { lan ->
-                val server = DlnaServer(lan, "Paalam (${Build.MODEL})", library, id)
+                val server = DlnaServer(lan, "Paalam (${Build.MODEL})", library, id, small = { Phone.small(model.app, it) })
                 try {
                     server.start()
                 } catch (e: Exception) {

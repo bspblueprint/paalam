@@ -22,6 +22,7 @@ import com.bspblueprint.paalam.core.kindOf
 import com.bspblueprint.paalam.core.mimeOf
 import com.bspblueprint.paalam.ui.Volume
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -128,6 +129,14 @@ object Phone {
                 small?.also { cache.put(key, it) }?.asImageBitmap()
             }
         }
+    }
+
+    /** The small picture as a file's contents, for the web pages. Made now if need be. */
+    fun small(context: Context, file: File): ByteArray? {
+        val e = Entry.of(file, countChildren = false)
+        val kept = kept(context, "${e.path}:${e.modified}")
+        if (!kept.isFile) runBlocking { thumbnail(context, e) }
+        return kept.takeIf { it.isFile }?.readBytes()
     }
 
     private fun make(file: File, kind: Kind): Bitmap? {
